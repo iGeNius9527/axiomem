@@ -170,6 +170,7 @@ class AgentSession:
         known: Optional[int] = None,
         after: int = 0,
         limit: int = 30,
+        brief: bool = False,
     ) -> Dict[str, Any]:
         if kind == "trace":
             report = self._client.trace(task=target, at=at, known=known, format="json")
@@ -187,6 +188,8 @@ class AgentSession:
             args.extend(["--at", str(at)])
         if known is not None:
             args.extend(["--known", str(known)])
+        if brief:
+            args.append("--brief")
         args.extend(["--after", str(after), "--limit", str(limit)])
         return _run_cli(self._client.binary, args)
 
@@ -196,8 +199,15 @@ class AgentSession:
     def board(self) -> Dict[str, Any]:
         return self.query("board")
 
-    def resume(self, task: str, *, at: Optional[int] = None, known: Optional[int] = None) -> Dict[str, Any]:
-        return self.query("resume", task, at=at, known=known)
+    def resume(
+        self,
+        task: str,
+        *,
+        at: Optional[int] = None,
+        known: Optional[int] = None,
+        brief: bool = False,
+    ) -> Dict[str, Any]:
+        return self.query("resume", task, at=at, known=known, brief=brief)
 
     def record(self, record_id: str, *, at: Optional[int] = None, known: Optional[int] = None) -> Dict[str, Any]:
         return self.query("record", record_id, at=at, known=known)

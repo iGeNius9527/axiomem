@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "axiomem"
-version = "0.1.0"
+version = "0.1.1"
 description = "Zero-dependency Python Agent SDK for Axiomem (矩刻): ontology-based accountable memory for multi-agent collaboration."
 readme = "README.md"
 requires-python = ">=3.9"

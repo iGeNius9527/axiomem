@@ -79,7 +79,7 @@ python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-Every run executes in under **1 second** (release build), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all 33 metrics against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`).
+Every run executes in under **1 second** (release build), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all 35 metrics against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`). See [benchmarks/PUBLIC_COMPARISON.md](benchmarks/PUBLIC_COMPARISON.md) for the v0.1.1 `MemoryAgentBench` and 4-arm multi-agent handoff comparison.
 
 *(These checks validate Axiomem's rules, adapters, storage, and handoff contracts; they do not claim official `AutoOntologyBench` or LLM-prompting leaderboard scores.)*
 
@@ -102,7 +102,8 @@ cargo build --release
 ./target/release/axiomem verify /tmp/axiomem-demo.sqlite
 
 # Notice at=18/known=18: claim SHA-256 is unchanged, yet downstream report MUST RECHECK
-./target/release/axiomem query /tmp/axiomem-demo.sqlite next resume report --at 18 --known 18
+# Add --brief for the compact causal handoff packet (~16x fewer tokens, identical decision)
+./target/release/axiomem query /tmp/axiomem-demo.sqlite next resume report --at 18 --known 18 --brief
 
 # Human-friendly causal timeline + Maker's Mark lineage tree (read-only, no actor required)
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
@@ -149,12 +150,12 @@ The MCP server exposes 4 category-enforced tools: `axiomem_query`, `axiomem_inse
 
 ## Scope & Security Boundaries
 
-Axiomem v0.1.0 is intentionally focused as a **local-first, single-team SQLite substrate**:
+Axiomem v0.1.1 is intentionally focused as a **local-first, single-team SQLite substrate**:
 
 - **Host-bound identity**: Actor identity is assigned by the trusted host via CLI arguments, SDK session creation, or MCP startup flags — never inside event payloads.
 - **Shared team visibility**: All members of a single SQLite store can read all records inside that file. Do not store secrets, credentials, or cross-tenant confidential data in the same database.
 - **Hash chain ≠ external PKI**: The SHA-256 chain detects accidental corruption and casual edits, and SQLite triggers block `UPDATE`/`DELETE`, but someone with full filesystem control over the DB file can rewrite the entire file from genesis unless anchored externally.
-- **Non-goals in v0.1.0**: Distributed multi-master sync, member-level encryption, vector/embedding search, or executing external side effects (deployments, emails, payments).
+- **Non-goals in v0.1.1**: Distributed multi-master sync, member-level encryption, vector/embedding search, or executing external side effects (deployments, emails, payments).
 
 See [SECURITY.md](SECURITY.md) and [docs/architecture.md](docs/architecture.md) for details.
 

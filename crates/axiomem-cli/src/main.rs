@@ -89,6 +89,12 @@ enum Commands {
         after: usize,
         #[arg(long, default_value_t = 30)]
         limit: usize,
+        /// Return the compact causal projection when querying `resume` (~10x fewer tokens).
+        #[arg(long)]
+        brief: bool,
+        /// Serialize JSON output on a single line without pretty-printing whitespace.
+        #[arg(long)]
+        compact: bool,
     },
     /// Inspect the human-readable causal event timeline and Maker's Mark provenance tree.
     Trace {
@@ -162,6 +168,7 @@ enum QueryKind {
     Contract,
     Board,
     Resume,
+    ResumeBrief,
     Record,
     History,
 }
@@ -172,6 +179,7 @@ impl QueryKind {
             QueryKind::Contract => "contract",
             QueryKind::Board => "board",
             QueryKind::Resume => "resume",
+            QueryKind::ResumeBrief => "resume_brief",
             QueryKind::Record => "record",
             QueryKind::History => "history",
         }
@@ -350,14 +358,26 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             known,
             after,
             limit,
+            brief,
+            compact,
         } => {
             let session = AxiomemClient::new(&db)
                 .session(&actor)
                 .map_err(|e| e.to_string())?;
+            let kind_str = if brief && matches!(kind, QueryKind::Resume) {
+                "resume_brief"
+            } else {
+                kind.as_str()
+            };
             let val = session
-                .query(kind.as_str(), target.as_deref(), at, known, after, limit)
+                .query(kind_str, target.as_deref(), at, known, after, limit)
                 .map_err(|e| e.to_string())?;
-            Ok(RunOutcome::ok(pretty(&val)))
+            let out = if brief || compact || matches!(kind, QueryKind::ResumeBrief) {
+                serde_json::to_string(&val).unwrap_or_else(|_| val.to_string())
+            } else {
+                pretty(&val)
+            };
+            Ok(RunOutcome::ok(out))
         }
         Commands::Trace {
             db,

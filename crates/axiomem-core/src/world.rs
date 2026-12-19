@@ -8,7 +8,8 @@ use crate::assurance::EvidenceState;
 use crate::error::{require, AxiomemError};
 use crate::schema::{
     check_id, check_text, get_str, is_policy_op, parse_adoptions, parse_inputs, required_fields,
-    Event, Role, TaskPolicy, TaskSpec, CONTENT_LIMIT, DEFAULT_TEXT_LIMIT, GOAL_LIMIT, MAX_TASKS,
+    Event, PolicyKind, Role, TaskPolicy, TaskSpec, CONTENT_LIMIT, DEFAULT_TEXT_LIMIT, GOAL_LIMIT,
+    MAX_TASKS,
 };
 
 /// Live lifecycle status of a scoped cross-task / cross-branch adoption link.
@@ -810,8 +811,11 @@ impl World {
         })
     }
 
-    /// Builds the rich `resume` handoff packet for a task.
-    pub fn resume(&self, actor: &str, task: &str) -> Result<Value, AxiomemError> {
+    fn task_decision<'a>(
+        &'a self,
+        actor: &str,
+        task: &str,
+    ) -> Result<TaskDecision<'a>, AxiomemError> {
         let plan = self
             .tasks
             .get(task)
@@ -857,6 +861,83 @@ impl World {
             "observe"
         };
 
+        Ok(TaskDecision {
+            plan,
+            v,
+            owner,
+            assignment,
+            state,
+            handoff,
+            blocks,
+            parents,
+            reviewers,
+            action,
+            req_inputs: self.required_inputs(task),
+        })
+    }
+
+    fn blocker_contact(&self, blocker: &str, status: &str, reviewers: &[String]) -> Vec<String> {
+        let mut contact: Vec<String> = if matches!(status, "REVIEW" | "CONFLICT") {
+            reviewers.to_vec()
+        } else if let Some((o, _)) = self.owner.get(blocker) {
+            vec![o.clone()]
+        } else {
+            self.roster
+                .iter()
+                .filter(|(_, &r)| r == Role::Lead)
+                .map(|(n, _)| n.clone())
+                .collect()
+        };
+        if self.evidence.policies.contains_key(blocker)
+            && matches!(status, "REVIEW" | "CONFLICT" | "EVIDENCE" | "REWORK")
+        {
+            let active_rev: Vec<String> = reviewers
+                .iter()
+                .filter(|r| !self.actions_for(r, blocker).is_empty())
+                .cloned()
+                .collect();
+            if !active_rev.is_empty() {
+                contact = active_rev;
+            }
+        }
+        contact
+    }
+
+    fn record_votes(&self, rec_id: &str) -> Vec<Value> {
+        self.reviews
+            .iter()
+            .filter(|(_, e)| e.data.get("artifact").and_then(Value::as_str) == Some(rec_id))
+            .map(|(k, e)| {
+                json!({
+                    "id": k,
+                    "by": e.actor,
+                    "verdict": e.data.get("verdict"),
+                    "reason": e.data.get("reason"),
+                    "withdrawn_by": self.removed.get(k),
+                    "outdated": self.evidence.obsolete_vote(e),
+                })
+            })
+            .collect()
+    }
+
+    /// Builds the rich `resume` handoff packet for a task.
+    pub fn resume(&self, actor: &str, task: &str) -> Result<Value, AxiomemError> {
+        let m = &self.model;
+        let dec = self.task_decision(actor, task)?;
+        let TaskDecision {
+            plan,
+            v,
+            owner,
+            assignment,
+            state,
+            handoff,
+            blocks,
+            parents,
+            reviewers,
+            action,
+            req_inputs,
+        } = dec;
+
         // Build lineage for task + upstream parents + adopted findings.
         let mut lineage = Vec::new();
         let mut seen_rec_ids = BTreeSet::new();
@@ -866,24 +947,7 @@ impl World {
             if let Some(rec_id) = self.focus.get(t) {
                 if seen_rec_ids.insert(rec_id.clone()) {
                     if let Some(mut rec) = self.describe_record(rec_id) {
-                        let votes: Vec<Value> = self
-                            .reviews
-                            .iter()
-                            .filter(|(_, e)| {
-                                e.data.get("artifact").and_then(Value::as_str)
-                                    == Some(rec_id.as_str())
-                            })
-                            .map(|(k, e)| {
-                                json!({
-                                    "id": k,
-                                    "by": e.actor,
-                                    "verdict": e.data.get("verdict"),
-                                    "reason": e.data.get("reason"),
-                                    "withdrawn_by": self.removed.get(k),
-                                    "outdated": self.evidence.obsolete_vote(e),
-                                })
-                            })
-                            .collect();
+                        let votes = self.record_votes(rec_id);
                         rec.as_object_mut()
                             .expect("describe_record returns object")
                             .insert("votes".into(), Value::Array(votes));
@@ -894,6 +958,18 @@ impl World {
                         }
                         lineage.push(rec);
                     }
+                }
+            }
+        }
+        // Include scoped cross-branch adopted findings in lineage as well.
+        for link in self.adoptions.values().filter(|link| link.task == task) {
+            if seen_rec_ids.insert(link.finding.clone()) {
+                if let Some(mut rec) = self.describe_record(&link.finding) {
+                    let votes = self.record_votes(&link.finding);
+                    rec.as_object_mut()
+                        .expect("describe_record returns object")
+                        .insert("votes".into(), Value::Array(votes));
+                    lineage.push(rec);
                 }
             }
         }
@@ -916,7 +992,6 @@ impl World {
             .collect();
 
         // Compute explicit old/new diff for required inputs and adopted findings.
-        let req_inputs = self.required_inputs(task);
         let mut diff = Vec::new();
         if let Some(rec_id) = v {
             let rec_ev = &self.records[rec_id];
@@ -1065,29 +1140,7 @@ impl World {
             .iter()
             .map(|b| {
                 let status = self.state(b);
-                let mut contact: Vec<String> = if matches!(status, "REVIEW" | "CONFLICT") {
-                    reviewers.clone()
-                } else if let Some((o, _)) = self.owner.get(b) {
-                    vec![o.clone()]
-                } else {
-                    self.roster
-                        .iter()
-                        .filter(|(_, &r)| r == Role::Lead)
-                        .map(|(n, _)| n.clone())
-                        .collect()
-                };
-                if self.evidence.policies.contains_key(b)
-                    && matches!(status, "REVIEW" | "CONFLICT" | "EVIDENCE" | "REWORK")
-                {
-                    let active_rev: Vec<String> = reviewers
-                        .iter()
-                        .filter(|r| !self.actions_for(r, b).is_empty())
-                        .cloned()
-                        .collect();
-                    if !active_rev.is_empty() {
-                        contact = active_rev;
-                    }
-                }
+                let contact = self.blocker_contact(b, status, &reviewers);
                 json!({
                     "task": b,
                     "state": status,
@@ -1116,6 +1169,545 @@ impl World {
             "proof": m.explain(&goals),
         }))
     }
+
+    /// Builds a compact causal handoff packet with exact decision parity to [`World::resume`].
+    ///
+    /// Omits verbose boilerplate and proof DAG expansion while surfacing active
+    /// blockers, basis/version diffs, policy assurance gaps, and minimal
+    /// Maker's Mark `causal_ids`.
+    pub fn resume_brief(&self, actor: &str, task: &str) -> Result<Value, AxiomemError> {
+        let m = &self.model;
+        let dec = self.task_decision(actor, task)?;
+        let TaskDecision {
+            plan: _,
+            v,
+            owner,
+            assignment,
+            state,
+            handoff,
+            blocks,
+            parents,
+            reviewers,
+            action,
+            req_inputs,
+        } = dec;
+
+        let mut out = serde_json::Map::new();
+        out.insert("task".into(), json!(task));
+        out.insert("state".into(), json!(state));
+        out.insert("owner".into(), json!(owner));
+        out.insert("next_action".into(), json!(action));
+        if !req_inputs.is_empty() {
+            out.insert("required_inputs".into(), json!(req_inputs));
+        }
+
+        let mut causal_ids: Vec<String> = Vec::new();
+        let push_causal = |ids: &mut Vec<String>, val: &str| {
+            if !val.is_empty() && !ids.iter().any(|existing| existing == val) {
+                ids.push(val.to_string());
+            }
+        };
+
+        if let Some(rec_id) = v {
+            if let Some(rec_ev) = self.records.get(rec_id) {
+                let mut rec_obj = serde_json::Map::new();
+                rec_obj.insert("id".into(), json!(rec_id));
+                rec_obj.insert("kind".into(), json!(rec_ev.op));
+                rec_obj.insert("by".into(), json!(rec_ev.actor));
+                if let Some(inputs) = rec_ev.data.get("inputs").and_then(Value::as_object) {
+                    if !inputs.is_empty() {
+                        rec_obj.insert("inputs".into(), Value::Object(inputs.clone()));
+                    }
+                }
+                if let Some(adopts) = rec_ev.data.get("adoptions").and_then(Value::as_array) {
+                    if !adopts.is_empty() {
+                        rec_obj.insert("adoptions".into(), Value::Array(adopts.clone()));
+                    }
+                }
+                if rec_ev.op == "checkpoint" {
+                    if let Some(ns) = rec_ev.data.get("next_step") {
+                        rec_obj.insert("next_step".into(), ns.clone());
+                    }
+                }
+                if action == "attest" {
+                    let content = rec_ev
+                        .data
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    rec_obj.insert("sha256".into(), json!(sha256_hex_bytes(content.as_bytes())));
+                }
+                out.insert("record".into(), Value::Object(rec_obj));
+            }
+        }
+
+        if let Some(h) = handoff {
+            let mut hoff = serde_json::Map::new();
+            hoff.insert("offer".into(), json!(h.id));
+            hoff.insert("from".into(), json!(h.actor));
+            if let Some(to) = h.data.get("to") {
+                hoff.insert("to".into(), to.clone());
+            }
+            if let Some(cp) = h.data.get("checkpoint") {
+                hoff.insert("checkpoint".into(), cp.clone());
+            }
+            out.insert("handoff".into(), Value::Object(hoff));
+
+            push_causal(&mut causal_ids, &h.id);
+            if let Some(cp) = h.data.get("checkpoint").and_then(Value::as_str) {
+                push_causal(&mut causal_ids, cp);
+            }
+            if let Some(to) = h.data.get("to").and_then(Value::as_str) {
+                push_causal(&mut causal_ids, to);
+            }
+        } else if let Some(rec_id) = v {
+            push_causal(&mut causal_ids, rec_id);
+            if let Some(rec_ev) = self.records.get(rec_id) {
+                if rec_ev.op == "checkpoint" {
+                    push_causal(&mut causal_ids, &rec_ev.actor);
+                    for up_rec in req_inputs.values() {
+                        push_causal(&mut causal_ids, up_rec);
+                    }
+                }
+            }
+        }
+
+        if !blocks.is_empty() {
+            let mut satisfied_upstream: BTreeMap<String, String> = BTreeMap::new();
+            for x in &parents {
+                if m.has(&["done", x]) {
+                    if let Some(rec) = self.focus.get(x) {
+                        satisfied_upstream.insert(x.clone(), rec.clone());
+                    }
+                }
+            }
+            if !satisfied_upstream.is_empty() {
+                out.insert("satisfied_upstream".into(), json!(satisfied_upstream));
+            }
+
+            let mut blocker_items = Vec::with_capacity(blocks.len());
+            for b in &blocks {
+                let b_state = self.state(b);
+                let contact = self.blocker_contact(b, b_state, &reviewers);
+                let mut b_obj = serde_json::Map::new();
+                b_obj.insert("task".into(), json!(b));
+                b_obj.insert("state".into(), json!(b_state));
+                b_obj.insert("waiting_on".into(), json!(contact));
+
+                let mut has_cause = false;
+                if let Some(bf) = self.focus.get(b) {
+                    b_obj.insert("artifact".into(), json!(bf));
+                    if let Some(ch) = self.evidence.changes.get(bf) {
+                        has_cause = true;
+                        let mut c_obj = serde_json::Map::new();
+                        c_obj.insert("event".into(), json!(ch.id));
+                        c_obj.insert("op".into(), json!(ch.op));
+                        if let Some(root) = ch.data.get("root").and_then(Value::as_str) {
+                            c_obj.insert("root".into(), json!(root));
+                        }
+                        if let Some(slot) = ch.data.get("slot").and_then(Value::as_str) {
+                            c_obj.insert("slot".into(), json!(slot));
+                        }
+                        b_obj.insert("cause".into(), Value::Object(c_obj));
+
+                        if handoff.is_none() {
+                            push_causal(&mut causal_ids, b);
+                            push_causal(&mut causal_ids, &ch.id);
+                            if let Some(root) = ch.data.get("root").and_then(Value::as_str) {
+                                push_causal(&mut causal_ids, root);
+                            }
+                            if let Some(slot) = ch.data.get("slot").and_then(Value::as_str) {
+                                push_causal(&mut causal_ids, slot);
+                            }
+                        }
+                    }
+                    let withdrawn: Vec<Value> = self
+                        .reviews
+                        .iter()
+                        .filter(|(rid, e)| {
+                            e.data.get("artifact").and_then(Value::as_str) == Some(bf.as_str())
+                                && self.removed.contains_key(*rid)
+                        })
+                        .map(|(rid, _)| {
+                            json!({
+                                "review": rid,
+                                "by": self.removed[rid],
+                            })
+                        })
+                        .collect();
+                    if !withdrawn.is_empty() {
+                        has_cause = true;
+                        b_obj.insert("withdrawn_reviews".into(), Value::Array(withdrawn.clone()));
+                        if handoff.is_none() {
+                            push_causal(&mut causal_ids, b);
+                            for w in &withdrawn {
+                                if let Some(r) = w.get("review").and_then(Value::as_str) {
+                                    push_causal(&mut causal_ids, r);
+                                }
+                                if let Some(by) = w.get("by").and_then(Value::as_str) {
+                                    push_causal(&mut causal_ids, by);
+                                }
+                            }
+                        }
+                    }
+                }
+                if !has_cause && handoff.is_none() {
+                    push_causal(&mut causal_ids, b);
+                    for (up_task, up_rec) in &satisfied_upstream {
+                        push_causal(&mut causal_ids, up_task);
+                        push_causal(&mut causal_ids, up_rec);
+                    }
+                }
+                blocker_items.push(Value::Object(b_obj));
+            }
+            out.insert("blockers".into(), Value::Array(blocker_items));
+        }
+
+        // Diffs for outdated / basis-changed inputs and scoped adoptions.
+        let mut diff_items = Vec::new();
+        if let Some(rec_id) = v {
+            let rec_ev = &self.records[rec_id];
+            if let Some(inputs) = rec_ev.data.get("inputs").and_then(Value::as_object) {
+                for (dep_task, old_val) in inputs {
+                    if let Some(old_id) = old_val.as_str() {
+                        let usable_now = req_inputs.get(dep_task).map(String::as_str);
+                        let basis_changed = m.has(&["basisChanged", rec_id, old_id]);
+                        if usable_now != Some(old_id) || basis_changed {
+                            let mut entry = serde_json::Map::new();
+                            entry.insert("task".into(), json!(dep_task));
+                            entry.insert("used".into(), json!(old_id));
+                            entry.insert("usable_now".into(), json!(usable_now));
+                            if handoff.is_none() {
+                                push_causal(&mut causal_ids, dep_task);
+                                push_causal(&mut causal_ids, old_id);
+                                if let Some(un) = usable_now.filter(|&u| u != old_id) {
+                                    push_causal(&mut causal_ids, un);
+                                }
+                            }
+                            if basis_changed {
+                                entry.insert("evidence_changed".into(), Value::Bool(true));
+                                if let Some(ch) = self.evidence.changes.get(old_id) {
+                                    entry.insert("changed_by".into(), json!(ch.id));
+                                    if handoff.is_none() {
+                                        push_causal(&mut causal_ids, &ch.id);
+                                    }
+                                }
+                                if let Some((rev_id, _)) = self
+                                    .reviews
+                                    .iter()
+                                    .filter(|(rid, e)| {
+                                        e.data.get("artifact").and_then(Value::as_str)
+                                            == Some(old_id)
+                                            && e.data.get("verdict").and_then(Value::as_str)
+                                                == Some("approve")
+                                            && !self.removed.contains_key(*rid)
+                                            && !self.evidence.obsolete_vote(e)
+                                    })
+                                    .max_by_key(|(_, e)| e.seq)
+                                {
+                                    entry.insert("approved_by".into(), json!(rev_id));
+                                    if handoff.is_none() {
+                                        push_causal(&mut causal_ids, rev_id);
+                                    }
+                                }
+                            }
+                            diff_items.push(Value::Object(entry));
+                        }
+                    }
+                }
+            }
+            if let Some(adopts) = rec_ev.data.get("adoptions").and_then(Value::as_array) {
+                for val in adopts {
+                    if let Some(finding_id) = val.as_str() {
+                        let src_task = self
+                            .records
+                            .get(finding_id)
+                            .and_then(|e| e.data.get("task").and_then(Value::as_str))
+                            .unwrap_or("");
+                        let is_usable =
+                            m.has(&["published", finding_id]) && !m.has(&["invalid", finding_id]);
+                        let basis_changed = m.has(&["basisChanged", rec_id, finding_id]);
+                        if !is_usable || basis_changed {
+                            let mut entry = serde_json::Map::new();
+                            entry.insert("task".into(), json!(src_task));
+                            entry.insert("used".into(), json!(finding_id));
+                            entry.insert(
+                                "usable_now".into(),
+                                json!(if is_usable { Some(finding_id) } else { None }),
+                            );
+                            entry.insert("kind".into(), json!("adoption"));
+                            if handoff.is_none() {
+                                push_causal(&mut causal_ids, finding_id);
+                            }
+                            if basis_changed {
+                                entry.insert("evidence_changed".into(), Value::Bool(true));
+                                if let Some(ch) = self.evidence.changes.get(finding_id) {
+                                    entry.insert("changed_by".into(), json!(ch.id));
+                                    if handoff.is_none() {
+                                        push_causal(&mut causal_ids, &ch.id);
+                                    }
+                                }
+                            }
+                            for (rid, e) in &self.reviews {
+                                if e.data.get("artifact").and_then(Value::as_str)
+                                    == Some(finding_id)
+                                {
+                                    if let Some(wd_id) = self.removed.get(rid) {
+                                        entry.insert("withdrawn_review".into(), json!(rid));
+                                        entry.insert("withdrawn_by".into(), json!(wd_id));
+                                        if handoff.is_none() {
+                                            push_causal(&mut causal_ids, rid);
+                                            push_causal(&mut causal_ids, wd_id);
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            diff_items.push(Value::Object(entry));
+                        }
+                    }
+                }
+            }
+        }
+        if !diff_items.is_empty() {
+            out.insert("changes".into(), Value::Array(diff_items));
+        }
+
+        // Compact policy assurance view for submitted policy-governed artifacts.
+        if let (Some(policy), Some(art_id)) = (self.evidence.policies.get(task), v) {
+            if self.records.get(art_id).is_some_and(|r| r.op == "submit") {
+                let mut a_obj = serde_json::Map::new();
+                a_obj.insert("kind".into(), json!(policy.kind));
+
+                let active_reviews: Vec<String> = self
+                    .reviews
+                    .iter()
+                    .filter(|(rid, e)| {
+                        e.data.get("artifact").and_then(Value::as_str) == Some(art_id)
+                            && !self.removed.contains_key(*rid)
+                            && !self.evidence.obsolete_vote(e)
+                    })
+                    .map(|(rid, _)| rid.clone())
+                    .collect();
+                if !active_reviews.is_empty() {
+                    a_obj.insert("active_reviews".into(), json!(active_reviews));
+                    if handoff.is_none() {
+                        for rid in &active_reviews {
+                            push_causal(&mut causal_ids, rid);
+                        }
+                    }
+                }
+
+                match policy.kind {
+                    PolicyKind::Release => {
+                        let missing_slots: Vec<Value> = m
+                            .values("missingTest", art_id)
+                            .into_iter()
+                            .map(|slot| {
+                                let providers = policy
+                                    .slots
+                                    .get(&slot)
+                                    .map(|s| s.actors.clone())
+                                    .unwrap_or_default();
+                                if handoff.is_none() {
+                                    push_causal(&mut causal_ids, &slot);
+                                    for p in &providers {
+                                        push_causal(&mut causal_ids, p);
+                                    }
+                                }
+                                json!({
+                                    "slot": slot,
+                                    "providers": providers,
+                                })
+                            })
+                            .collect();
+                        if !missing_slots.is_empty() {
+                            a_obj.insert("missing_slots".into(), Value::Array(missing_slots));
+                        }
+                        let failed_slots: Vec<Value> = self
+                            .evidence
+                            .active(art_id)
+                            .into_iter()
+                            .filter(|e| {
+                                e.data.get("result").and_then(Value::as_str) == Some("fail")
+                            })
+                            .map(|e| {
+                                let slot = e.data.get("slot").and_then(Value::as_str).unwrap_or("");
+                                if handoff.is_none() {
+                                    push_causal(&mut causal_ids, &e.id);
+                                    push_causal(&mut causal_ids, slot);
+                                }
+                                json!({
+                                    "slot": slot,
+                                    "event": e.id,
+                                    "by": e.actor,
+                                })
+                            })
+                            .collect();
+                        if !failed_slots.is_empty() {
+                            a_obj.insert("failed_slots".into(), Value::Array(failed_slots));
+                        }
+                    }
+                    PolicyKind::Research => {
+                        let distinct_support_roots = m.values("backs", art_id);
+                        if !distinct_support_roots.is_empty() {
+                            a_obj.insert(
+                                "distinct_support_roots".into(),
+                                json!(distinct_support_roots),
+                            );
+                        }
+                        let active_ev = self.evidence.active(art_id);
+                        let active_support: Vec<Value> = active_ev
+                            .iter()
+                            .filter(|e| {
+                                e.data.get("result").and_then(Value::as_str) == Some("support")
+                            })
+                            .map(|e| {
+                                let slot = e.data.get("slot").and_then(Value::as_str).unwrap_or("");
+                                let root = policy
+                                    .slots
+                                    .get(slot)
+                                    .and_then(|s| s.root.as_deref())
+                                    .unwrap_or("");
+                                json!({
+                                    "event": e.id,
+                                    "slot": slot,
+                                    "root": root,
+                                })
+                            })
+                            .collect();
+                        if !active_support.is_empty() {
+                            a_obj.insert(
+                                "active_support".into(),
+                                Value::Array(active_support.clone()),
+                            );
+                        }
+                        let active_refute: Vec<Value> = active_ev
+                            .iter()
+                            .filter(|e| {
+                                e.data.get("result").and_then(Value::as_str) == Some("refute")
+                            })
+                            .map(|e| {
+                                let slot = e.data.get("slot").and_then(Value::as_str).unwrap_or("");
+                                let root = policy
+                                    .slots
+                                    .get(slot)
+                                    .and_then(|s| s.root.as_deref())
+                                    .unwrap_or("");
+                                if handoff.is_none() {
+                                    push_causal(&mut causal_ids, &e.id);
+                                    push_causal(&mut causal_ids, slot);
+                                    push_causal(&mut causal_ids, root);
+                                }
+                                json!({
+                                    "event": e.id,
+                                    "slot": slot,
+                                    "root": root,
+                                })
+                            })
+                            .collect();
+                        if !active_refute.is_empty() {
+                            a_obj.insert(
+                                "active_refute".into(),
+                                Value::Array(active_refute.clone()),
+                            );
+                        }
+                        let retired_roots: BTreeMap<String, String> = self
+                            .evidence
+                            .retired
+                            .iter()
+                            .filter(|((t, _), _)| t == task)
+                            .map(|((_, r), e)| (r.clone(), e.id.clone()))
+                            .collect();
+                        if !retired_roots.is_empty() {
+                            a_obj.insert("retired_roots".into(), json!(retired_roots));
+                            if handoff.is_none() {
+                                for (root, retire_ev_id) in &retired_roots {
+                                    push_causal(&mut causal_ids, retire_ev_id);
+                                    push_causal(&mut causal_ids, root);
+                                }
+                            }
+                        }
+                        let citation_copies_count = self
+                            .evidence
+                            .copies
+                            .keys()
+                            .filter(|cid| {
+                                let orig = self.evidence.original(cid);
+                                self.evidence
+                                    .primary
+                                    .get(&orig)
+                                    .and_then(|p| p.data.get("artifact"))
+                                    .and_then(Value::as_str)
+                                    == Some(art_id)
+                            })
+                            .count();
+                        if citation_copies_count > 0 {
+                            a_obj.insert(
+                                "citation_copies_count".into(),
+                                json!(citation_copies_count),
+                            );
+                        }
+
+                        if handoff.is_none()
+                            && state == "EVIDENCE"
+                            && active_refute.is_empty()
+                            && retired_roots.is_empty()
+                        {
+                            for root in &distinct_support_roots {
+                                push_causal(&mut causal_ids, root);
+                            }
+                            let mut root_counts: BTreeMap<&str, usize> = BTreeMap::new();
+                            for sup in &active_support {
+                                if let Some(r) = sup.get("root").and_then(Value::as_str) {
+                                    *root_counts.entry(r).or_insert(0) += 1;
+                                }
+                            }
+                            for sup in &active_support {
+                                if let Some(ev_id) = sup.get("event").and_then(Value::as_str) {
+                                    push_causal(&mut causal_ids, ev_id);
+                                }
+                                let r = sup.get("root").and_then(Value::as_str).unwrap_or("");
+                                if root_counts.get(r).copied().unwrap_or(0) > 1 {
+                                    if let Some(slot) = sup.get("slot").and_then(Value::as_str) {
+                                        push_causal(&mut causal_ids, slot);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                out.insert("assurance".into(), Value::Object(a_obj));
+            }
+        }
+
+        if causal_ids.is_empty() {
+            push_causal(&mut causal_ids, task);
+            if let Some(a_ev) = assignment {
+                push_causal(&mut causal_ids, a_ev);
+            }
+            for up_rec in req_inputs.values() {
+                push_causal(&mut causal_ids, up_rec);
+            }
+        }
+        out.insert("causal_ids".into(), json!(causal_ids));
+
+        Ok(Value::Object(out))
+    }
+}
+
+struct TaskDecision<'a> {
+    plan: &'a TaskSpec,
+    v: Option<&'a str>,
+    owner: Option<&'a str>,
+    assignment: Option<&'a str>,
+    state: &'static str,
+    handoff: Option<&'a Event>,
+    blocks: Vec<String>,
+    parents: Vec<String>,
+    reviewers: Vec<String>,
+    action: &'static str,
+    req_inputs: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]

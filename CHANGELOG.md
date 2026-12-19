@@ -2,6 +2,17 @@
 
 All notable changes to Axiomem (矩刻) are documented in this file.
 
+## [0.1.1] - 2026-12-19
+
+### Added
+- **Compact causal handoff projection (`resume_brief` / `--brief`)** across `axiomem-core`, `axiomem-cli` (`query ... resume <task> --brief`, `--compact`, `resume-brief`), `axiomem-sdk` (`AgentSession::resume_brief`, `axiomem_query` `brief=true`), stdio MCP, and Python SDK (`session.resume(..., brief=True)`). Preserves 100% decision parity with full `resume` (`15/15` snapshots) while compressing payload size **`15.7×`** (`1,687.9 → 107.5` est. tokens) and lifting live evidence attribution F1 (`0.4835 → 0.9077`, recall `1.0000`) with minimal Maker's Mark `causal_ids`.
+- **Two new regression metrics & ablation** in `axiomem-bench`: `handoff.resume_brief.decision_parity`, `handoff.resume_brief.token_efficiency`, and `resume_projection_tokens` (`35/35` total metrics, `0` Hard Safety Gate violations).
+- **Symmetrical intermediate-depth inverse hub pruning** in `fact_graph.rs` (`distinct_subjects <= 2` for `depth >= 1`, `<= 8` at seed depth), cutting `MAB-262K` active context from `210` to `130` est. tokens (`4.43×` smaller than `Append-Only KG`).
+- **v0.1.1 paired evaluation results** in `benchmarks/results/public_comparison_v0.1.1.json`.
+
+### Fixed
+- `World::resume()` now includes scoped cross-branch `adopt` findings in its `evidence` lineage array.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

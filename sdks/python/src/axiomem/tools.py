@@ -19,9 +19,13 @@ _RAW_TOOLS: List[Dict[str, Any]] = [
             "properties": {
                 "kind": {
                     "type": "string",
-                    "enum": ["contract", "board", "resume", "record", "history", "trace"],
+                    "enum": ["contract", "board", "resume", "resume_brief", "record", "history", "trace"],
                 },
                 "target": {"type": "string"},
+                "brief": {
+                    "type": "boolean",
+                    "description": "When true with kind='resume', returns the compact causal projection (~10x fewer tokens).",
+                },
                 "at": {"type": "integer", "minimum": 0},
                 "known": {"type": "integer", "minimum": 0},
                 "after": {"type": "integer", "minimum": 0, "default": 0},
@@ -151,6 +155,7 @@ class ToolDispatcher:
                 known=args.get("known"),
                 after=int(args.get("after", 0)),
                 limit=int(args.get("limit", 30)),
+                brief=bool(args.get("brief", False)),
             )
 
         if tool_name == "axiomem_insert":

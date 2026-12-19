@@ -41,6 +41,16 @@
       "unit": "phantom_edges"
     },
     {
+      "axiomem_label": "brief_resume_est_tokens",
+      "axiomem_value": 107.45,
+      "baseline_label": "full_resume_est_tokens",
+      "baseline_value": 1687.866667,
+      "dataset": "handoff_15_snapshots",
+      "id": "resume_projection_tokens",
+      "note": "Pretty full resume (with proof DAG & lineage) vs compact causal resume_brief",
+      "unit": "tokens"
+    },
+    {
       "axiomem_label": "ontology_lineage",
       "axiomem_value": 1.0,
       "baseline_label": "local_vote_only",
@@ -51,7 +61,7 @@
       "unit": "accuracy"
     }
   ],
-  "axiomem_version": "0.1.0",
+  "axiomem_version": "0.1.1",
   "datasets_total": 17,
   "datasets_verified": 17,
   "metrics": [
@@ -326,6 +336,24 @@
       "track": "handoff"
     },
     {
+      "dataset": "resume_brief_15_snapshots",
+      "id": "handoff.resume_brief.decision_parity",
+      "note": "resume_brief matches resume on state, owner, next_action, required_inputs with non-empty causal_ids",
+      "passed": 15,
+      "score": 1.0,
+      "total": 15,
+      "track": "handoff"
+    },
+    {
+      "dataset": "resume_brief_15_snapshots",
+      "id": "handoff.resume_brief.token_efficiency",
+      "note": "compact brief JSON <= 960 bytes (<= 240 est. tokens) across all 15 snapshots",
+      "passed": 15,
+      "score": 1.0,
+      "total": 15,
+      "track": "handoff"
+    },
+    {
       "dataset": "dag_4node_exhaustive",
       "id": "invariants.dag_exhaustive.accuracy",
       "note": "64 DAGs × 256 vote combinations vs independent topological oracle",
@@ -356,11 +384,11 @@
   "overall_quality_score": 1.0,
   "perf": {
     "dirty_rdf_track_ms": 2,
-    "handoff_track_ms": 218,
-    "invariants_track_ms": 578,
-    "ontology_track_ms": 65,
+    "handoff_track_ms": 198,
+    "invariants_track_ms": 591,
+    "ontology_track_ms": 41,
     "provenance_track_ms": 11,
-    "total_ms": 879
+    "total_ms": 847
   },
   "safety_gates": {
     "ambiguous_statements_admitted": 0,

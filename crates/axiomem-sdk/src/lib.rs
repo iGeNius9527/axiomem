@@ -133,6 +133,17 @@ impl AgentSession {
         self.query("resume", Some(task), at, known, 0, 30)
     }
 
+    /// Queries the compact causal handoff packet (`resume_brief`) with exact
+    /// decision parity to [`Self::resume`].
+    pub fn resume_brief(
+        &self,
+        task: &str,
+        at: Option<usize>,
+        known: Option<usize>,
+    ) -> Result<Value, AxiomemError> {
+        self.query("resume_brief", Some(task), at, known, 0, 30)
+    }
+
     pub fn record(
         &self,
         record_id: &str,
@@ -599,6 +610,24 @@ mod tests {
             .unwrap();
 
         assert_eq!(tool_definitions().len(), 4);
+        let full = b.resume("task1", None, None).unwrap();
+        let brief = b.resume_brief("task1", None, None).unwrap();
+        assert_eq!(full["data"]["state"], brief["data"]["state"]);
+        assert_eq!(full["data"]["next_action"], brief["data"]["next_action"]);
+        assert!(brief["data"]["causal_ids"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()));
+        assert!(
+            serde_json::to_string(&brief).unwrap().len()
+                < serde_json::to_string_pretty(&full).unwrap().len()
+        );
+        let via_tool = b
+            .dispatch_tool_call(
+                "axiomem_query",
+                json!({"kind": "resume", "target": "task1", "brief": true}),
+            )
+            .unwrap();
+        assert_eq!(via_tool["data"], brief["data"]);
         let trace = client.trace(None, None, None, None).unwrap();
         assert_eq!(trace.header.head, 8);
         assert!(trace.render_pretty(TraceFormat::Full).contains("off1"));

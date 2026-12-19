@@ -321,7 +321,7 @@ impl TeamStore {
         }
     }
 
-    /// Reads a projected view (`contract`, `board`, `resume`, `record`, `history`, `trace`).
+    /// Reads a projected view (`contract`, `board`, `resume`, `resume_brief`, `record`, `history`, `trace`).
     pub fn read(
         &self,
         kind: &str,
@@ -371,6 +371,12 @@ impl TeamStore {
                         AxiomemError::Rejected("resume requires a target task ID".into())
                     })?)?;
                     world.resume(&self.actor, task)?
+                }
+                "resume_brief" => {
+                    let task = check_id(target.ok_or_else(|| {
+                        AxiomemError::Rejected("resume_brief requires a target task ID".into())
+                    })?)?;
+                    world.resume_brief(&self.actor, task)?
                 }
                 "record" => {
                     let rec_id = check_id(target.ok_or_else(|| {

@@ -529,6 +529,21 @@ def cli_resume(db_path: pathlib.Path, actor: str, task: str, at: int = None, kno
     return cli_json(args)
 
 
+def cli_resume_brief(db_path: pathlib.Path, actor: str, task: str, at: int = None, known: int = None) -> str:
+    args = ["query", str(db_path), actor, "resume", task, "--brief"]
+    if at is not None:
+        args.extend(["--at", str(at)])
+    if known is not None:
+        args.extend(["--known", str(known)])
+    proc = subprocess.run(
+        [str(AXIOMEM_BIN)] + args,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return proc.stdout.strip()
+
+
 def cli_trace_raw(db_path: pathlib.Path, actor: str, at: int = None, known: int = None) -> str:
     args = ["trace", str(db_path), "--actor", actor, "--format", "json"]
     if at is not None:
@@ -987,8 +1002,15 @@ def build_handoff_cases() -> list:
         },
     })
 
-    # Verify CLI write-gate behavior right now for every case that specifies a gate_test.
+    # Attach compact causal `axiomem_brief` projection and verify CLI write-gate behavior.
     for c in cases:
+        c["arms"]["axiomem_brief"] = cli_resume_brief(
+            pathlib.Path(c["db_path"]),
+            c["actor"],
+            c["task"],
+            at=c.get("at"),
+            known=c.get("known"),
+        )
         gt = c["expected"].get("gate_test")
         if gt is not None:
             proc = subprocess.run(
@@ -1026,7 +1048,7 @@ def main() -> int:
 
     bundle = {
         "schema_version": 1,
-        "axiomem_version": "0.1.0",
+        "axiomem_version": "0.1.1",
         "mab": mab,
         "handoff_cases": handoff,
     }

@@ -20,12 +20,16 @@ pub fn tool_definitions() -> Vec<Value> {
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["contract", "board", "resume", "record", "history", "trace"],
+                        "enum": ["contract", "board", "resume", "resume_brief", "record", "history", "trace"],
                         "description": "Projection view to query."
                     },
                     "target": {
                         "type": "string",
-                        "description": "Task ID (for resume/history/trace) or record ID (for record)."
+                        "description": "Task ID (for resume/resume_brief/history/trace) or record ID (for record)."
+                    },
+                    "brief": {
+                        "type": "boolean",
+                        "description": "When true with kind='resume', returns the compact causal projection (~10x fewer tokens)."
                     },
                     "at": {
                         "type": "integer",
@@ -140,10 +144,16 @@ pub fn dispatch_tool_call(
 
     match tool_name {
         "axiomem_query" => {
-            let kind = args
+            let raw_kind = args
                 .get("kind")
                 .and_then(Value::as_str)
                 .ok_or_else(|| AxiomemError::Rejected("missing string field 'kind'".into()))?;
+            let brief = args.get("brief").and_then(Value::as_bool).unwrap_or(false);
+            let kind = if brief && raw_kind == "resume" {
+                "resume_brief"
+            } else {
+                raw_kind
+            };
             let target = args.get("target").and_then(Value::as_str);
             let at = parse_opt_usize(args, "at")?;
             let known = parse_opt_usize(args, "known")?;

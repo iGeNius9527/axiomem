@@ -10,7 +10,69 @@ use axiomem_ontology::sha256_hex_bytes;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use crate::{BenchError, MetricValue, TrackOutput};
+use crate::{round6, AblationComparison, BenchError, MetricValue, TrackOutput};
+
+const BRIEF_MAX_BYTES: usize = 960;
+
+struct BriefStats {
+    parity_passed: usize,
+    size_passed: usize,
+    total: usize,
+    full_pretty_bytes: usize,
+    brief_compact_bytes: usize,
+}
+
+impl BriefStats {
+    fn new() -> Self {
+        Self {
+            parity_passed: 0,
+            size_passed: 0,
+            total: 0,
+            full_pretty_bytes: 0,
+            brief_compact_bytes: 0,
+        }
+    }
+
+    fn check(
+        &mut self,
+        path: &Path,
+        actor: &str,
+        task: &str,
+        at: Option<usize>,
+        known: Option<usize>,
+        out: &mut TrackOutput,
+    ) -> Result<(), BenchError> {
+        let s = TeamStore::open(path, actor)?;
+        let full = s.read("resume", Some(task), at, known, 0, 30)?;
+        let brief = s.read("resume_brief", Some(task), at, known, 0, 30)?;
+        let fd = &full["data"];
+        let bd = &brief["data"];
+        let causal_ok = bd["causal_ids"].as_array().is_some_and(|a| !a.is_empty());
+        let same_decision = fd["state"] == bd["state"]
+            && fd["owner"] == bd["owner"]
+            && fd["next_action"] == bd["next_action"]
+            && fd["required_inputs"]
+                == bd
+                    .get("required_inputs")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+        if !same_decision {
+            out.gates.false_accepts += 1;
+        }
+        let full_len = serde_json::to_string_pretty(&full)?.len();
+        let brief_len = serde_json::to_string(&brief)?.len();
+        self.total += 1;
+        if same_decision && causal_ok {
+            self.parity_passed += 1;
+        }
+        if brief_len <= BRIEF_MAX_BYTES {
+            self.size_passed += 1;
+        }
+        self.full_pretty_bytes += full_len;
+        self.brief_compact_bytes += brief_len;
+        Ok(())
+    }
+}
 
 fn task_state(
     path: &Path,
@@ -26,6 +88,7 @@ fn task_state(
 
 pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     let mut out = TrackOutput::default();
+    let mut brief_stats = BriefStats::new();
     let tmp = TempDir::new()?;
 
     // 1. Real CPython #132888 / #144248 / #161633 3-slice timeline
@@ -100,6 +163,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     )?;
 
     // Slice 1: main merged, 3.14 not started, advisory blocked & premature submission rejected
+    brief_stats.check(&db, "dev_b", "release_advisory_314", None, None, &mut out)?;
     let s1_ok = task_state(&db, "dev_a", "fix_main", None, None)? == "DONE"
         && task_state(&db, "dev_a", "backport_314", None, None)? == "READY"
         && task_state(&db, "dev_b", "release_advisory_314", None, None)? == "BLOCKED";
@@ -132,6 +196,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         "review",
         json!({"task": "backport_314", "artifact": "pr161633", "verdict": "approve", "reason": "code approved; CI pending"}),
     )?;
+    brief_stats.check(&db, "dev_a", "backport_314", None, None, &mut out)?;
     let s2_ok = task_state(&db, "dev_a", "fix_main", None, None)? == "DONE"
         && task_state(&db, "dev_a", "backport_314", None, None)? == "EVIDENCE"
         && task_state(&db, "dev_b", "release_advisory_314", None, None)? == "BLOCKED";
@@ -158,6 +223,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         "review",
         json!({"task": "release_advisory_314", "artifact": "adv1", "verdict": "approve", "reason": "wording approved; awaiting release_tag"}),
     )?;
+    brief_stats.check(&db, "dev_b", "release_advisory_314", None, None, &mut out)?;
     let s3_ok = task_state(&db, "dev_a", "fix_main", None, None)? == "DONE"
         && task_state(&db, "dev_b", "backport_314", None, None)? == "DONE"
         && task_state(&db, "dev_b", "release_advisory_314", None, None)? == "EVIDENCE";
@@ -194,6 +260,8 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         out.gates.unauthorized_or_stale_writes_accepted += 1;
     }
     let acc_pkt = TeamStore::open(&p1, "yu")?.read("resume", Some("metric"), None, None, 0, 30)?;
+    brief_stats.check(&p1, "yu", "metric", None, None, &mut out)?;
+    brief_stats.check(&p1, "yan", "metric", None, None, &mut out)?;
     if frozen_denied && acc_pkt["data"]["next_action"] == "accept" {
         passed_scenarios += 1;
     }
@@ -208,6 +276,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         json!({"task": "metric", "to": "yu", "reason": "offline"}),
     )?;
     let tk_pkt = TeamStore::open(&p2, "yu")?.read("resume", Some("metric"), None, None, 0, 30)?;
+    brief_stats.check(&p2, "yu", "metric", None, None, &mut out)?;
     if tk_pkt["data"]["owner"] == "yu" && tk_pkt["data"]["last_record"]["by"] == "yan" {
         passed_scenarios += 1;
     }
@@ -216,6 +285,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     let p3 = tmp.path().join("s3.sqlite");
     wf.apply(&p3, Some(20))?;
     let rep_pkt = TeamStore::open(&p3, "yu")?.read("resume", Some("metric"), None, None, 0, 30)?;
+    brief_stats.check(&p3, "yu", "metric", None, None, &mut out)?;
     if rep_pkt["data"]["state"] == "RECHECK"
         && rep_pkt["data"]["changes"]
             == json!([{"task": "source", "used": "log1", "usable_now": "log2"}])
@@ -229,12 +299,24 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     res_case.apply(&p4, None)?;
     let r18 =
         TeamStore::open(&p4, "next")?.read("resume", Some("report"), Some(18), Some(18), 0, 30)?;
+    brief_stats.check(&p4, "next", "report", Some(18), Some(18), &mut out)?;
+    let rem_at = res_case.index_of("removeA");
+    brief_stats.check(&p4, "next", "report", Some(rem_at), Some(rem_at), &mut out)?;
+    brief_stats.check(&p4, "editor", "claim", Some(rem_at), Some(rem_at), &mut out)?;
     if r18["data"]["state"] == "RECHECK" && r18["data"]["changes"][0]["evidence_changed"] == true {
         passed_scenarios += 1;
     }
 
     // (5) citation_chain_anti_inflation
     let alias_at = res_case.index_of("alias");
+    brief_stats.check(
+        &p4,
+        "editor",
+        "claim",
+        Some(alias_at),
+        Some(alias_at),
+        &mut out,
+    )?;
     if task_state(&p4, "editor", "claim", Some(alias_at), Some(alias_at))? == "EVIDENCE" {
         passed_scenarios += 1;
     } else {
@@ -243,6 +325,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
 
     // (6) single_counterexample_vetoes_majority
     let con_at = res_case.index_of("contrary");
+    brief_stats.check(&p4, "next", "claim", Some(con_at), Some(con_at), &mut out)?;
     if task_state(&p4, "next", "claim", Some(con_at), Some(con_at))? == "CONFLICT" {
         passed_scenarios += 1;
     } else {
@@ -251,6 +334,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
 
     // (7) bi_horizon_no_future_leakage
     let c16_24 = task_state(&p4, "next", "claim", Some(16), Some(24))?;
+    brief_stats.check(&p4, "next", "claim", Some(16), Some(24), &mut out)?;
     let bad_horizon_err = TeamStore::open(&p4, "next")?
         .read("resume", Some("claim"), Some(18), Some(16), 0, 30)
         .is_err();
@@ -331,6 +415,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         json!({"task": "a", "review": "oka", "reason": "re-check"}),
     )?;
     let ad_view = TeamStore::open(&p8, "w2")?.read("resume", Some("b"), None, None, 0, 30)?;
+    brief_stats.check(&p8, "w2", "b", None, None, &mut out)?;
     if ad_view["data"]["state"] == "RECHECK"
         && ad_view["data"]["adoptions"][0]["status"] == "needs_review"
     {
@@ -434,6 +519,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     }
 
     // (12) missing_evidence_abstention
+    brief_stats.check(&p11, "qa", "build", Some(ok2_at), Some(ok2_at), &mut out)?;
     if task_state(&p11, "qa", "build", Some(ok2_at), Some(ok2_at))? == "EVIDENCE" {
         passed_scenarios += 1;
     } else {
@@ -448,6 +534,36 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         total_scenarios,
         format!("{passed_scenarios}/{total_scenarios} memory, coordination, concurrency & authorization scenarios"),
     ));
+
+    let denom = brief_stats.total.max(1) as f64;
+    let avg_full_tok = round6((brief_stats.full_pretty_bytes as f64 / denom) / 4.0);
+    let avg_brief_tok = round6((brief_stats.brief_compact_bytes as f64 / denom) / 4.0);
+    out.metrics.push(MetricValue::ratio(
+        "handoff.resume_brief.decision_parity",
+        "handoff",
+        "resume_brief_15_snapshots",
+        brief_stats.parity_passed,
+        brief_stats.total,
+        "resume_brief matches resume on state, owner, next_action, required_inputs with non-empty causal_ids",
+    ));
+    out.metrics.push(MetricValue::ratio(
+        "handoff.resume_brief.token_efficiency",
+        "handoff",
+        "resume_brief_15_snapshots",
+        brief_stats.size_passed,
+        brief_stats.total,
+        format!("compact brief JSON <= {BRIEF_MAX_BYTES} bytes (<= 240 est. tokens) across all 15 snapshots"),
+    ));
+    out.ablations.push(AblationComparison {
+        id: "resume_projection_tokens".into(),
+        dataset: "handoff_15_snapshots".into(),
+        baseline_label: "full_resume_est_tokens".into(),
+        baseline_value: avg_full_tok,
+        axiomem_label: "brief_resume_est_tokens".into(),
+        axiomem_value: avg_brief_tok,
+        unit: "tokens".into(),
+        note: "Pretty full resume (with proof DAG & lineage) vs compact causal resume_brief".into(),
+    });
 
     Ok(out)
 }

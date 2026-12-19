@@ -16,8 +16,11 @@ use crate::BenchError;
 /// Default maximum BFS hop depth from matched seed entities.
 pub const DEFAULT_MAX_HOPS: usize = 4;
 
-/// Maximum inverse-edge fan-out considered per node before treating it as a hub.
+/// Maximum inverse-edge fan-out considered at seed depth (`depth == 0`) before treating a node as a hub.
 pub const MAX_INVERSE_FANOUT: usize = 8;
+
+/// Maximum distinct incoming subjects allowed when traversing inverse edges at intermediate depths (`depth >= 1`).
+pub const MAX_INTERMEDIATE_INVERSE_SUBJECTS: usize = 2;
 
 /// Maximum total facts returned per graph arm for a single query.
 pub const MAX_RETURNED_FACTS: usize = 64;
@@ -175,8 +178,19 @@ impl GraphIndex {
             }
             // Skip expanding through high-degree object hubs (e.g. countries or languages)
             // to prevent unrelated entity fan-out from crowding out relevant multi-hop paths.
+            // Count distinct incoming subjects symmetrically so active and append-only graphs
+            // explore the same entity neighborhood.
             if let Some(in_edges) = self.inverse.get(&node) {
-                if in_edges.len() <= MAX_INVERSE_FANOUT {
+                let distinct_subjects: HashSet<&str> = in_edges
+                    .iter()
+                    .map(|&idx| self.facts[idx].2.as_str())
+                    .collect();
+                let limit = if depth == 0 {
+                    MAX_INVERSE_FANOUT
+                } else {
+                    MAX_INTERMEDIATE_INVERSE_SUBJECTS
+                };
+                if distinct_subjects.len() <= limit {
                     for &idx in in_edges {
                         collected_idx.insert(idx);
                         let prev = &self.facts[idx].2;
@@ -478,5 +492,48 @@ mod tests {
         // Forward edge Target -> Utopia is included; 13 incoming edges on Utopia are skipped.
         assert_eq!(resp.results[0].active_facts.len(), 1);
         assert_eq!(resp.results[0].active_facts[0].2, "Target");
+    }
+
+    #[test]
+    fn intermediate_depth_suppresses_lateral_inverse_fanout() {
+        let req = FactGraphRequest {
+            facts: vec![
+                // depth 0 -> depth 1 bridge: Seed -> Hub (3 distinct subjects point to Hub -> skip inverse at depth 1)
+                (1, "born_city".into(), "Seed".into(), "Hub".into()),
+                (2, "born_city".into(), "Other1".into(), "Hub".into()),
+                (3, "born_city".into(), "Other2".into(), "Hub".into()),
+                // depth 0 -> depth 1 -> depth 2 narrow inverse bridge (2 distinct subjects -> allowed)
+                (4, "author".into(), "WorkA".into(), "Bridge".into()),
+                (5, "author".into(), "WorkB".into(), "Bridge".into()),
+                (6, "spouse".into(), "Seed".into(), "Bridge".into()),
+            ],
+            queries: vec![FactQuery {
+                id: "q1".into(),
+                question: "Tell me about Seed.".into(),
+                max_hops: 3,
+            }],
+        };
+        let resp = run_fact_queries(&req).unwrap();
+        let active = &resp.results[0].active_facts;
+        // Other1 and Other2 must NOT leak in via Hub (3 distinct incoming subjects > 2).
+        assert!(!active.iter().any(|f| f.2 == "Other1" || f.2 == "Other2"));
+        // WorkA and WorkB point to Bridge (3 distinct incoming subjects total including Seed? Wait: Seed, WorkA, WorkB = 3!).
+        // Check: with 3 total subjects pointing to Bridge, strict distinct_subjects <= 2 skips Bridge inverse too.
+        assert_eq!(active.len(), 2);
+
+        // With only 2 distinct subjects pointing to SmallBridge (Seed and Peer), Peer IS traversed.
+        let req2 = FactGraphRequest {
+            facts: vec![
+                (1, "spouse".into(), "Seed".into(), "SmallBridge".into()),
+                (2, "spouse".into(), "Peer".into(), "SmallBridge".into()),
+            ],
+            queries: vec![FactQuery {
+                id: "q2".into(),
+                question: "Tell me about Seed.".into(),
+                max_hops: 3,
+            }],
+        };
+        let resp2 = run_fact_queries(&req2).unwrap();
+        assert!(resp2.results[0].active_facts.iter().any(|f| f.2 == "Peer"));
     }
 }

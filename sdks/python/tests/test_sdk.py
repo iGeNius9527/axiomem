@@ -126,8 +126,19 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(w2.resume("memo")["data"]["adoptions"][0]["status"], "active")
 
         lead.retire_source("retA", 10, "claim", "rA", "withdrawn")
-        self.assertEqual(w2.resume("memo")["data"]["state"], "RECHECK")
-        self.assertEqual(w2.resume("memo")["data"]["adoptions"][0]["status"], "needs_review")
+        full_memo = w2.resume("memo")
+        brief_memo = w2.resume("memo", brief=True)
+        self.assertEqual(full_memo["data"]["state"], "RECHECK")
+        self.assertEqual(full_memo["data"]["adoptions"][0]["status"], "needs_review")
+        self.assertEqual(brief_memo["data"]["state"], full_memo["data"]["state"])
+        self.assertEqual(brief_memo["data"]["next_action"], full_memo["data"]["next_action"])
+        self.assertTrue(len(brief_memo["data"]["causal_ids"]) > 0)
+        self.assertLess(
+            len(json.dumps(brief_memo, separators=(",", ":"))),
+            len(json.dumps(full_memo, indent=2)),
+        )
+        # Full resume lineage now includes cross-branch adopted finding `hyp`
+        self.assertTrue(any(item["id"] == "hyp" for item in full_memo["data"]["evidence"]))
 
     def test_tool_dispatcher_and_schemas(self) -> None:
         self.assertEqual(len(openai_tools()), 4)
@@ -203,6 +214,12 @@ class PythonSdkTest(unittest.TestCase):
                 "method": "tools/call",
                 "params": {"name": "axiomem_query", "arguments": {"kind": "board"}},
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "axiomem_query", "arguments": {"kind": "resume", "target": "core", "brief": True}},
+            },
         ]
         stdin_data = "\n".join(json.dumps(r) for r in requests) + "\n"
         proc = subprocess.run(
@@ -213,12 +230,15 @@ class PythonSdkTest(unittest.TestCase):
             check=True,
         )
         lines = [json.loads(line) for line in proc.stdout.strip().splitlines()]
-        self.assertEqual(len(lines), 4)  # notification emits no response
+        self.assertEqual(len(lines), 5)  # notification emits no response
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "axiomem")
         self.assertEqual(len(lines[1]["result"]["tools"]), 4)
         self.assertFalse(lines[2]["result"]["isError"])
         self.assertEqual(lines[2]["result"]["structuredContent"]["head"], 1)
         self.assertEqual(lines[3]["result"]["structuredContent"]["data"]["tasks"][0]["id"], "core")
+        self.assertFalse(lines[4]["result"]["isError"])
+        self.assertEqual(lines[4]["result"]["structuredContent"]["data"]["state"], "UNASSIGNED")
+        self.assertNotIn("\n", lines[4]["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":

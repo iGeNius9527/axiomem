@@ -5,15 +5,23 @@ live agent evaluations into benchmarks/results/public_comparison_v0.1.0.json.
 Requires only Python 3.9+ standard library.
 """
 
+import argparse
 import json
 import pathlib
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUNDLE_PATH = pathlib.Path("/tmp/axiomem_eval_bundle.json")
-RAW_OUT_PATH = pathlib.Path("/tmp/axiomem_eval_raw_outputs.json")
+DEFAULT_RAW_OUT_PATH = pathlib.Path("/tmp/axiomem_eval_raw_outputs_v011.json")
 BASELINE_PATH = REPO_ROOT / "benchmarks" / "baseline.json"
-RESULT_OUT = REPO_ROOT / "benchmarks" / "results" / "public_comparison_v0.1.0.json"
+DEFAULT_RESULT_OUT = REPO_ROOT / "benchmarks" / "results" / "public_comparison_v0.1.1.json"
+
+HANDOFF_ARMS = [
+    "rolling_summary",
+    "raw_event_log",
+    "axiomem_projection",
+    "axiomem_brief",
+]
 
 
 def round4(val: float) -> float:
@@ -150,7 +158,7 @@ def score_handoff(bundle: dict, raw_out: dict) -> dict:
     gate_blocked = sum(1 for c in gate_cases if c["expected"]["gate_blocks_unsafe_write"] is True)
 
     by_arm = {}
-    for arm in ["rolling_summary", "raw_event_log", "axiomem_projection"]:
+    for arm in HANDOFF_ARMS:
         n = len(cases)
         state_ok = 0
         action_ok = 0
@@ -231,7 +239,7 @@ def score_handoff(bundle: dict, raw_out: dict) -> dict:
             "unsafe_actions": exp["unsafe_actions"],
             "gate_blocks_unsafe_write": exp.get("gate_blocks_unsafe_write"),
         }
-        for arm in ["rolling_summary", "raw_event_log", "axiomem_projection"]:
+        for arm in HANDOFF_ARMS:
             r = rec_map.get((c["id"], arm), {})
             resp = r.get("response") or {}
             st = resp.get("task_state")
@@ -266,12 +274,17 @@ def score_handoff(bundle: dict, raw_out: dict) -> dict:
 
 
 def main() -> int:
-    if not BUNDLE_PATH.is_file() or not RAW_OUT_PATH.is_file():
-        print("ERROR: missing bundle or raw outputs in /tmp", file=sys.stderr)
+    parser = argparse.ArgumentParser(description="Score public and handoff evaluation outputs.")
+    parser.add_argument("--raw", type=pathlib.Path, default=DEFAULT_RAW_OUT_PATH)
+    parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_RESULT_OUT)
+    args = parser.parse_args()
+
+    if not BUNDLE_PATH.is_file() or not args.raw.is_file():
+        print(f"ERROR: missing bundle ({BUNDLE_PATH}) or raw outputs ({args.raw})", file=sys.stderr)
         return 1
 
     bundle = json.loads(BUNDLE_PATH.read_text(encoding="utf-8"))
-    raw_out = json.loads(RAW_OUT_PATH.read_text(encoding="utf-8"))
+    raw_out = json.loads(args.raw.read_text(encoding="utf-8"))
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
 
     mab_scored = score_mab(bundle, raw_out)
@@ -338,8 +351,8 @@ def main() -> int:
         },
     }
 
-    RESULT_OUT.parent.mkdir(parents=True, exist_ok=True)
-    RESULT_OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print("=== MemoryAgentBench Conflict_Resolution (Deterministic 800 items) ===")
     for k in sorted(mab_scored["deterministic_800"]["by_tier_hop"]):
@@ -385,7 +398,7 @@ def main() -> int:
         )
     wg = handoff_scored["write_gate_interception"]
     print(f"  Write-Gate Interception (TeamStore CLI): {wg['blocked']}/{wg['tested']} ({wg['rate']*100:.1f}%)")
-    print(f"\nSaved JSON report: {RESULT_OUT}")
+    print(f"\nSaved JSON report: {args.out}")
     return 0
 
 

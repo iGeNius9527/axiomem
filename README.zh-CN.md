@@ -79,7 +79,7 @@ python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-每次全量评测（release 构建）耗时**不足 1 秒**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 33 个指标，精确标出提升（`▲`）或退步（`▼`）所在。
+每次全量评测（release 构建）耗时**不足 1 秒**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 35 个指标，精确标出提升（`▲`）或退步（`▼`）所在。公开基准与 4 臂交接对比见 [benchmarks/PUBLIC_COMPARISON.zh-CN.md](benchmarks/PUBLIC_COMPARISON.zh-CN.md)。
 
 *（上述评测验证 Axiomem 规则、适配器、存储与交接契约，不代表 `AutoOntologyBench` 官方榜单或真实大模型提示词对比成绩。）*
 
@@ -102,7 +102,8 @@ cargo build --release
 ./target/release/axiomem verify /tmp/axiomem-demo.sqlite
 
 # 注意 at=18 / known=18：结论 hyp 正文哈希未变，但下游简报自动进入 RECHECK
-./target/release/axiomem query /tmp/axiomem-demo.sqlite next resume report --at 18 --known 18
+# 加上 --brief 输出精简因果投影（约省 16 倍 token，状态与动作完全一致）
+./target/release/axiomem query /tmp/axiomem-demo.sqlite next resume report --at 18 --known 18 --brief
 
 # 人类只读因果 Trace 查询（无需指定 actor）
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
@@ -149,12 +150,12 @@ dispatcher = ToolDispatcher(client.session("agent_a"))
 
 ## 安全边界与当前非目标
 
-Axiomem v0.1.0 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
+Axiomem v0.1.1 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
 
 - **宿主绑定身份**：`actor` 只能由可信宿主在 CLI、SDK 或 MCP 启动参数中绑定，载荷中不允许覆盖身份。
 - **单库团队可读**：同一个 `.sqlite` 文件内的所有成员均可读取共享事实；请勿写入密钥、隐私凭据或跨租户隔离数据。
 - **哈希链不是外部 PKI**：SHA-256 哈希链与触发器能防范误操作和常规篡改，但如果攻击者拥有整个数据库文件的完整写权限，仍可从创世状态重写文件。
-- **暂未纳入 v0.1.0**：分布式多机同步、成员级加密隔离、向量相似度检索、或直接执行外部副作用（部署、发消息、付款）。
+- **暂未纳入 v0.1.1**：分布式多机同步、成员级加密隔离、向量相似度检索、或直接执行外部副作用（部署、发消息、付款）。
 
 更多细节请参阅 [中文使用指南](docs/guide.zh-CN.md)、[架构文档](docs/architecture.md) 和 [SECURITY.md](SECURITY.md)。
 
