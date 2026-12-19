@@ -1,0 +1,160 @@
+# 矩刻 · Axiomem
+
+> **面向多 Agent 协作的本地优先、基于本体论的可追责记忆系统。**
+>
+> *灵感源自秦代“物勒工名，以考其诚”：每一份产物、每一次操作与每一条证据都刻下不可抹除的责任铭印，出现问题时能够顺着历史脉络一查到底。*
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+[![CI](https://github.com/iGeNius9527/axiomem/actions/workflows/ci.yml/badge.svg)](https://github.com/iGeNius9527/axiomem/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+---
+
+## 为什么做 Axiomem（矩刻）？
+
+目前大多数 Agent 记忆方案本质上都是**聊天摘要 + 向量检索**。当某个 Agent 下线、发生上下文压缩，或者团队把执行者从模型 A 替换成模型 B 时，接班者拿到的只是一段“印象派文字”，无法严格回答：
+
+- **当前到底是谁负责这项任务**，是否有正在进行的交接？
+- **上一份产物实际消费的是哪一版输入**？
+- 即使上游结论**正文一个字没改**，支撑它审批通过的**底层证据是否已经变化**？
+- 两条引述究竟来自**独立来源**，还是同一份原始记录的重复转述？
+- **我现在被允许执行的下一步动作是什么？**
+
+**Axiomem（矩刻）**用**类型化本体事实 + 只追加 SQLite 事件日志 + SHA-256 工匠铭印 + 纯 Rust 分层 Datalog 推理引擎**替代脆弱的摘要拼接。每个任务状态与阻塞原因都由公理规则确定性推导，并附带可核查的 **Proof DAG（证明图）**。
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart TD
+    A["多 Agent / 不同模型 / 人类"] --> B["Rust SDK · Python SDK · CLI · 内置 stdio MCP"]
+    B -->|"查询 / 插入 / 更新 / 修正"| C["TeamStore 写入门控<br/>(宿主绑定角色 · 乐观锁 head · 精确幂等)"]
+    C --> D["SQLite 只追加事件日志<br/>(WAL · 防删改触发器 · SHA-256 哈希链)"]
+    D --> E["World 与 Evidence 投影<br/>(双关系图 · 双视界 at/known · 有范围采纳)"]
+    E --> F["分层 Datalog 推理器<br/>(axiomem-work/1 + axiomem-evidence/1 · Proof DAG)"]
+    F -->|"resume / board / record"| B
+    F -->|"axiomem trace"| G["人类因果 Trace 时间线与物勒工名血缘树"]
+```
+
+### 目录结构
+
+| 路径 | 说明 |
+| --- | --- |
+| `ontologies/` | 声明式 JSON 本体规则（`work.ontology.json`、`evidence.ontology.json`）。 |
+| `crates/axiomem-ontology` | 纯 Rust 类型化分层 Datalog 推理器与确定性 Proof DAG 解释器（`explain`）。 |
+| `crates/axiomem-core` | 本地 SQLite 只追加存储（内置 bundled SQLite）、SHA-256 哈希链、双关系图投影、领域证据保证、跨任务有范围采纳与因果 `trace` 引擎。 |
+| `crates/axiomem-sdk` | 易用的 Rust Agent SDK（`Insert` / `Update` / `Amend` / `Query`）及通用 LLM 工具 Schema 与分发器。 |
+| `crates/axiomem-cli` | `axiomem` 命令行工具（`init`、`insert`、`update`、`amend`、`write`、`query`、`trace`、`verify`、`demo` 及内置 stdio `mcp` 服务）。 |
+| `sdks/python` | 零第三方依赖的 Python 3.9+ Agent SDK，内置 OpenAI / Anthropic 工具定义与 `ToolDispatcher`。 |
+| `docs/` | 英文架构参考（[architecture.md](docs/architecture.md)）与中文使用指南（[guide.zh-CN.md](docs/guide.zh-CN.md)）。 |
+| `examples/` | 可直接复用的团队/政策配置模板与多模型交接示例脚本。 |
+
+---
+
+## 核心特性
+
+| 特性 | 设计保障 |
+| --- | --- |
+| **三类记忆原语（插入 / 更新 / 修正）** | 接口清晰分离：**Insert（插入）** 新事实（`plan`、`checkpoint`、`submit`、`attest`、`cite`、`review`），**Update（更新与接力）** 负责人或有范围采纳（`assign`、`takeover`、`offer`、`accept`、`cancel`、`adopt`），**Amend（修正与撤回）** 且绝不抹除历史（`amend_attest`、`withdraw`、`revoke`、`retire`、`reopen`）。 |
+| **计划依赖与实际输入双图分离** | 严格区分 **计划依赖**（`Task → Task`，`requires`）与 **产物实际引用版本**（`Record → Record`，`uses`）。上游升级版本后，下游产物自动进入 `RECHECK`，绝不静默重绑。 |
+| **物勒工名与防篡改哈希链** | 每份产物与检查点绑定 SHA-256 内容摘要；每条事件以哈希链写入 SQLite，并由 `BEFORE UPDATE` / `BEFORE DELETE` 触发器强制只追加。 |
+| **无缝换班与模型替换** | 两步交接（`checkpoint → offer → accept`）冻结原执行者写入权限；原 Agent 离线失联时可由 `lead` 发起 `takeover` 接管已有检查点。 |
+| **领域证据保证政策** | 内置 **研发发布（`release`）** 政策（必测套件绑定产物摘要，签字不能替代测试）与 **研究核查（`research`）** 政策（原始来源组去重、转述不增加独立支持、单个反例即可阻塞、底层证据更正后即使结论正文 SHA-256 不变也会令下游触发 `RECHECK`）。 |
+| **跨分支有范围采纳（`adopt`）** | 并行任务可基于稳定链接 `(task, finding, purpose)` 有范围地采纳已验证发现，而不会合并整条历史或错误继承已被撤回的批准。 |
+| **双视界回看（`at` / `known`）** | `at == known` 精确还原当时认知；`known > at` 仅把后来的撤回、更正与来源停用追溯作用于旧快照，绝不将未来的新成果偷渡回过去。 |
+| **面向人类的 Trace 脉络查询** | `axiomem trace <db>` 直接输出类似 trace 日志的因果时间线（含状态跳变影响）与“物勒工名”血缘树，方便人类在出问题时迅速溯源定位。 |
+
+---
+
+## 穷举不变性验证
+
+每次执行 `cargo test --workspace` 都会运行与 Datalog 规则完全独立的外部校验器：
+
+- **65,536 次任务可用性判定**（4 节点全部 64 种前向 DAG × 256 种评审组合 = `16,384` 个快照）：与独立拓扑裁判 **0 差异**（拦截了只看本地评审会产生的 `7,383` 次误放）。
+- **1,940 个领域证据规则快照**（研发 `972` 个 + 研究 `968` 个）：与独立布尔集合判定器相比 **0 误放、0 误阻塞、0 错判冲突**。
+- **并发与防篡改测试**：多线程同步争抢写锁、16 路并发幂等采纳重试、SQLite 只追加触发器拦截与哈希链篡改检测。
+
+*（注：上述有限状态验证证明规则与实现严格吻合设计契约，不等同于已完成的真实 LLM 提示词对比实验或大规模生产性能测试。）*
+
+---
+
+## 60 秒快速上手
+
+### 1. 编译 Rust 二进制
+
+需要安装稳定版 Rust 与 C 编译器（SQLite 已通过 `rusqlite` 的 `bundled` 特性内置，无需额外系统包）。
+
+```bash
+cargo build --release
+```
+
+### 2. 运行示例并查看因果 Trace
+
+```bash
+./target/release/axiomem demo /tmp/axiomem-demo.sqlite --scenario research
+./target/release/axiomem verify /tmp/axiomem-demo.sqlite
+
+# 注意 at=18 / known=18：结论 hyp 正文哈希未变，但下游简报自动进入 RECHECK
+./target/release/axiomem query /tmp/axiomem-demo.sqlite next resume report --at 18 --known 18
+
+# 人类只读因果 Trace 查询（无需指定 actor）
+./target/release/axiomem trace /tmp/axiomem-demo.sqlite
+```
+
+### 3. 通过 Python SDK 接入任意 Agent
+
+```bash
+PYTHONPATH=sdks/python/src python3 examples/python_agent_handoff.py
+```
+
+```python
+from axiomem import AxiomemClient, ToolDispatcher, openai_tools
+
+client = AxiomemClient("project.sqlite")
+client.init(
+    title="多 Agent 协作项目",
+    roster={"lead": "lead", "agent_a": "worker", "agent_b": "worker", "reviewer": "reviewer"},
+)
+
+# 直接提供 OpenAI / DeepSeek / Qwen / LiteLLM 兼容工具定义（也提供 anthropic_tools()）
+tools = openai_tools()
+dispatcher = ToolDispatcher(client.session("agent_a"))
+```
+
+### 4. 通过内置 stdio MCP 接入客户端
+
+每个 MCP 进程只绑定**一个由可信宿主指定的角色身份**，模型输出的自由文本无法伪造身份或越权写入：
+
+```json
+{
+  "mcpServers": {
+    "axiomem": {
+      "command": "/absolute/path/to/axiomem/target/release/axiomem",
+      "args": ["mcp", "--db", "/absolute/path/to/project.sqlite", "--actor", "agent_a"]
+    }
+  }
+}
+```
+
+内置 MCP 暴露 4 个按类别强校验的工具：`axiomem_query`、`axiomem_insert`、`axiomem_update`、`axiomem_amend`。
+
+---
+
+## 安全边界与当前非目标
+
+Axiomem v0.1.0 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
+
+- **宿主绑定身份**：`actor` 只能由可信宿主在 CLI、SDK 或 MCP 启动参数中绑定，载荷中不允许覆盖身份。
+- **单库团队可读**：同一个 `.sqlite` 文件内的所有成员均可读取共享事实；请勿写入密钥、隐私凭据或跨租户隔离数据。
+- **哈希链不是外部 PKI**：SHA-256 哈希链与触发器能防范误操作和常规篡改，但如果攻击者拥有整个数据库文件的完整写权限，仍可从创世状态重写文件。
+- **暂未纳入 v0.1.0**：分布式多机同步、成员级加密隔离、向量相似度检索、或直接执行外部副作用（部署、发消息、付款）。
+
+更多细节请参阅 [中文使用指南](docs/guide.zh-CN.md)、[架构文档](docs/architecture.md) 和 [SECURITY.md](SECURITY.md)。
+
+---
+
+## 参与贡献与开源协议
+
+欢迎提交 Issue 与 Pull Request，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。本项目基于 [MIT License](LICENSE) 开源。

@@ -1,0 +1,10 @@
+{
+  "title": "My Multi-Agent Project",
+  "roster": {
+    "lead": "lead",
+    "agent_a": "worker",
+    "agent_b": "worker",
+    "reviewer": "reviewer",
+    "reviewer_2": "reviewer"
+  }
+}

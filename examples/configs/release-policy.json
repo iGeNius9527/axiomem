@@ -1,0 +1,21 @@
+{
+  "title": "Engineering Release Gate",
+  "roster": {
+    "lead": "lead",
+    "dev_a": "worker",
+    "dev_b": "worker",
+    "approver": "reviewer",
+    "ci_unit": "reviewer",
+    "ci_integration": "reviewer"
+  },
+  "policies": {
+    "build": {
+      "kind": "release",
+      "signers": ["approver"],
+      "slots": {
+        "unit": { "actors": ["ci_unit"] },
+        "integration": { "actors": ["ci_integration"] }
+      }
+    }
+  }
+}

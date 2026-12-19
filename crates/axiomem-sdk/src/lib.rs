@@ -1,0 +1,607 @@
+//! Ergonomic Rust Agent Memory SDK for Axiomem.
+//!
+//! Provides typed helpers grouped around the three core memory verbs —
+//! **Insert**, **Update / Handoff**, and **Amend / Retract** — plus universal
+//! JSON Schema tool definitions and dispatching for LLM agent loops.
+
+pub mod tools;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use axiomem_core::{
+    create_store, AxiomemError, CommandReceipt, IntegrityReport, Role, TaskPolicy, TeamStore,
+    TraceReport,
+};
+use axiomem_ontology::sha256_hex_bytes;
+use serde_json::{json, Value};
+
+pub use tools::{dispatch_tool_call, tool_definitions};
+
+/// Factory handle pointing at a local Axiomem SQLite database file.
+#[derive(Debug, Clone)]
+pub struct AxiomemClient {
+    db_path: PathBuf,
+}
+
+impl AxiomemClient {
+    /// Creates a client targeting an existing or future database at `path`.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            db_path: path.into(),
+        }
+    }
+
+    /// Returns the path of the backing SQLite store.
+    pub fn path(&self) -> &Path {
+        &self.db_path
+    }
+
+    /// Initializes a new local Axiomem store.
+    pub fn init(
+        &self,
+        title: &str,
+        roster: BTreeMap<String, Role>,
+        policies: Option<BTreeMap<String, TaskPolicy>>,
+    ) -> Result<(), AxiomemError> {
+        create_store(&self.db_path, title, roster, policies)?;
+        Ok(())
+    }
+
+    /// Opens an actor-bound [`AgentSession`].
+    pub fn session(&self, actor: &str) -> Result<AgentSession, AxiomemError> {
+        let store = TeamStore::open(&self.db_path, actor)?;
+        Ok(AgentSession { store })
+    }
+
+    /// Verifies immutability triggers, ontology fingerprint, and SHA-256 hash chain.
+    pub fn verify(&self) -> Result<IntegrityReport, AxiomemError> {
+        TeamStore::verify_integrity(&self.db_path)
+    }
+
+    /// Inspects the causal trace report read-only without requiring an actor identity.
+    pub fn trace(
+        &self,
+        task_filter: Option<&str>,
+        record_filter: Option<&str>,
+        at: Option<usize>,
+        known: Option<usize>,
+    ) -> Result<TraceReport, AxiomemError> {
+        TeamStore::inspect_trace(&self.db_path, task_filter, record_filter, at, known)
+    }
+}
+
+/// Host-bound memory session for a single human or AI Agent identity.
+pub struct AgentSession {
+    store: TeamStore,
+}
+
+impl AgentSession {
+    /// Returns the host-bound actor identifier.
+    pub fn actor(&self) -> &str {
+        self.store.actor()
+    }
+
+    /// Low-level write primitive accepting any valid Axiomem operation.
+    pub fn write_raw(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        op: &str,
+        data: Value,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(event_id, expected, op, data)
+    }
+
+    /// Dispatches a universal LLM tool call (`axiomem_query`, `axiomem_insert`, `axiomem_update`, `axiomem_amend`).
+    pub fn dispatch_tool_call(
+        &mut self,
+        tool_name: &str,
+        arguments: Value,
+    ) -> Result<Value, AxiomemError> {
+        tools::dispatch_tool_call(self, tool_name, arguments)
+    }
+
+    // ─── Queries ───────────────────────────────────────────────────────────
+
+    pub fn query(
+        &self,
+        kind: &str,
+        target: Option<&str>,
+        at: Option<usize>,
+        known: Option<usize>,
+        after: usize,
+        limit: usize,
+    ) -> Result<Value, AxiomemError> {
+        self.store.read(kind, target, at, known, after, limit)
+    }
+
+    pub fn contract(&self) -> Result<Value, AxiomemError> {
+        self.query("contract", None, None, None, 0, 30)
+    }
+
+    pub fn board(&self) -> Result<Value, AxiomemError> {
+        self.query("board", None, None, None, 0, 30)
+    }
+
+    pub fn resume(
+        &self,
+        task: &str,
+        at: Option<usize>,
+        known: Option<usize>,
+    ) -> Result<Value, AxiomemError> {
+        self.query("resume", Some(task), at, known, 0, 30)
+    }
+
+    pub fn record(
+        &self,
+        record_id: &str,
+        at: Option<usize>,
+        known: Option<usize>,
+    ) -> Result<Value, AxiomemError> {
+        self.query("record", Some(record_id), at, known, 0, 30)
+    }
+
+    pub fn history(
+        &self,
+        task: Option<&str>,
+        after: usize,
+        limit: usize,
+    ) -> Result<Value, AxiomemError> {
+        self.query("history", task, None, None, after, limit)
+    }
+
+    pub fn trace(
+        &self,
+        task: Option<&str>,
+        at: Option<usize>,
+        known: Option<usize>,
+    ) -> Result<Value, AxiomemError> {
+        self.query("trace", task, at, known, 0, 30)
+    }
+
+    // ─── INSERT verbs ──────────────────────────────────────────────────────
+
+    pub fn insert_plan(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        tasks: Value,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store
+            .command(event_id, expected, "plan", json!({ "tasks": tasks }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_checkpoint(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        inputs: &BTreeMap<String, String>,
+        progress: &str,
+        next_step: &str,
+        content: &str,
+        adoptions: Option<&[&str]>,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        let mut payload = json!({
+            "task": task,
+            "inputs": inputs,
+            "progress": progress,
+            "next_step": next_step,
+            "content": content,
+        });
+        if let Some(list) = adoptions {
+            if !list.is_empty() {
+                payload
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("adoptions".into(), json!(list));
+            }
+        }
+        self.store
+            .command(event_id, expected, "checkpoint", payload)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_artifact(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        inputs: &BTreeMap<String, String>,
+        summary: &str,
+        content: &str,
+        adoptions: Option<&[&str]>,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        let mut payload = json!({
+            "task": task,
+            "inputs": inputs,
+            "summary": summary,
+            "content": content,
+        });
+        if let Some(list) = adoptions {
+            if !list.is_empty() {
+                payload
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("adoptions".into(), json!(list));
+            }
+        }
+        self.store.command(event_id, expected, "submit", payload)
+    }
+
+    /// Inserts an initial primary evidence attestation (computing `sha256` from `content` if desired).
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_evidence(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        artifact: &str,
+        content_sha256: &str,
+        slot: &str,
+        result: &str,
+        evidence: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "attest",
+            json!({
+                "task": task,
+                "artifact": artifact,
+                "sha256": content_sha256,
+                "slot": slot,
+                "result": result,
+                "evidence": evidence,
+                "replaces": Value::Null,
+            }),
+        )
+    }
+
+    /// Convenience helper computing the SHA-256 Maker's Mark directly from content text.
+    pub fn digest_content(content: &str) -> String {
+        sha256_hex_bytes(content.as_bytes())
+    }
+
+    pub fn insert_citation(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        source: &str,
+        note: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "cite",
+            json!({ "task": task, "source": source, "note": note }),
+        )
+    }
+
+    pub fn insert_review(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        artifact: &str,
+        verdict: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "review",
+            json!({
+                "task": task,
+                "artifact": artifact,
+                "verdict": verdict,
+                "reason": reason,
+            }),
+        )
+    }
+
+    // ─── UPDATE / HANDOFF verbs ────────────────────────────────────────────
+
+    pub fn assign_task(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        to: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "assign",
+            json!({ "task": task, "to": to, "reason": reason }),
+        )
+    }
+
+    pub fn takeover_task(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        to: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "takeover",
+            json!({ "task": task, "to": to, "reason": reason }),
+        )
+    }
+
+    pub fn offer_handoff(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        to: &str,
+        checkpoint: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "offer",
+            json!({
+                "task": task,
+                "to": to,
+                "checkpoint": checkpoint,
+                "reason": reason,
+            }),
+        )
+    }
+
+    pub fn accept_handoff(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        offer: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "accept",
+            json!({ "task": task, "offer": offer }),
+        )
+    }
+
+    pub fn cancel_handoff(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        offer: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "cancel",
+            json!({ "task": task, "offer": offer, "reason": reason }),
+        )
+    }
+
+    pub fn adopt_finding(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        source_task: &str,
+        finding: &str,
+        purpose: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "adopt",
+            json!({
+                "task": task,
+                "source_task": source_task,
+                "finding": finding,
+                "purpose": purpose,
+            }),
+        )
+    }
+
+    // ─── AMEND / RETRACT verbs ─────────────────────────────────────────────
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn amend_evidence(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        artifact: &str,
+        content_sha256: &str,
+        slot: &str,
+        result: &str,
+        evidence: &str,
+        replaces: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "attest",
+            json!({
+                "task": task,
+                "artifact": artifact,
+                "sha256": content_sha256,
+                "slot": slot,
+                "result": result,
+                "evidence": evidence,
+                "replaces": replaces,
+            }),
+        )
+    }
+
+    pub fn withdraw_review(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        review: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "withdraw",
+            json!({ "task": task, "review": review, "reason": reason }),
+        )
+    }
+
+    pub fn revoke_evidence(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        evidence: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "revoke",
+            json!({ "task": task, "evidence": evidence, "reason": reason }),
+        )
+    }
+
+    pub fn retire_source(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        root: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "retire",
+            json!({ "task": task, "root": root, "reason": reason }),
+        )
+    }
+
+    pub fn reopen_task(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        reason: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store.command(
+            event_id,
+            expected,
+            "reopen",
+            json!({ "task": task, "reason": reason }),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axiomem_core::TraceFormat;
+    use tempfile::TempDir;
+
+    #[test]
+    fn sdk_end_to_end_insert_handoff_amend_and_tool_dispatch() {
+        let dir = TempDir::new().unwrap();
+        let db = dir.path().join("sdk.sqlite");
+        let client = AxiomemClient::new(&db);
+
+        let roster = BTreeMap::from([
+            ("lead".into(), Role::Lead),
+            ("agent_a".into(), Role::Worker),
+            ("agent_b".into(), Role::Worker),
+            ("reviewer".into(), Role::Reviewer),
+        ]);
+        client.init("SDK Handoff Demo", roster, None).unwrap();
+
+        let mut lead = client.session("lead").unwrap();
+        let r = lead
+            .insert_plan(
+                "p1",
+                0,
+                json!([{"id": "task1", "goal": "Draft spec", "criteria": "Reviewed", "requires": []}]),
+            )
+            .unwrap();
+        assert_eq!(r.head, 1);
+
+        // Dispatch update via LLM tool call
+        let res = lead
+            .dispatch_tool_call(
+                "axiomem_update",
+                json!({
+                    "event_id": "a1",
+                    "expected": 1,
+                    "operation": "assign",
+                    "data": {"task": "task1", "to": "agent_a", "reason": "start"}
+                }),
+            )
+            .unwrap();
+        assert_eq!(res["head"], 2);
+
+        // Category guardrail: cannot run 'reopen' via axiomem_insert
+        assert!(lead
+            .dispatch_tool_call(
+                "axiomem_insert",
+                json!({
+                    "event_id": "bad",
+                    "expected": 2,
+                    "operation": "reopen",
+                    "data": {"task": "task1", "reason": "wrong verb"}
+                })
+            )
+            .is_err());
+
+        let mut a = client.session("agent_a").unwrap();
+        a.insert_checkpoint(
+            "cp1",
+            2,
+            "task1",
+            &BTreeMap::new(),
+            "Half done",
+            "Finish",
+            "draft",
+            None,
+        )
+        .unwrap();
+        a.offer_handoff("off1", 3, "task1", "agent_b", "cp1", "handoff to model B")
+            .unwrap();
+
+        let mut b = client.session("agent_b").unwrap();
+        b.accept_handoff("acc1", 4, "task1", "off1").unwrap();
+        b.insert_artifact(
+            "art1",
+            5,
+            "task1",
+            &BTreeMap::new(),
+            "Final spec",
+            "spec v1",
+            None,
+        )
+        .unwrap();
+
+        let mut rev = client.session("reviewer").unwrap();
+        rev.insert_review("rev1", 6, "task1", "art1", "approve", "looks solid")
+            .unwrap();
+        rev.withdraw_review("wd1", 7, "task1", "rev1", "need extra check")
+            .unwrap();
+
+        assert_eq!(tool_definitions().len(), 4);
+        let trace = client.trace(None, None, None, None).unwrap();
+        assert_eq!(trace.header.head, 8);
+        assert!(trace.render_pretty(TraceFormat::Full).contains("off1"));
+        assert!(client.verify().unwrap().valid);
+    }
+}

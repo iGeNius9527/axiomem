@@ -1,0 +1,36 @@
+{
+  "id": "axiomem-evidence/1",
+  "types": ["Suite", "Root"],
+  "base": {
+    "requiresTest": ["Record", "Suite"],
+    "passed": ["Record", "Suite"],
+    "failed": ["Record", "Suite"],
+    "hypothesis": ["Record"],
+    "backs": ["Record", "Root"],
+    "rebuts": ["Record", "Root"],
+    "different": ["Root", "Root"],
+    "basisChanged": ["Record", "Record"]
+  },
+  "derived": {
+    "missingTest": ["Record", "Suite"],
+    "againstEvidence": ["Record"],
+    "mixedEvidence": ["Record"],
+    "corroborated": ["Record"],
+    "hold": ["Record"]
+  },
+  "rules": [
+    [1, "negative-test", "againstEvidence v", "failed v s"],
+    [1, "test-disputed", "mixedEvidence v", "passed v s", "failed v s"],
+    [1, "counterexample", "againstEvidence v", "rebuts v a"],
+    [1, "disagreement", "mixedEvidence v", "backs v a", "rebuts v b"],
+    [1, "two-roots", "corroborated v", "backs v a", "backs v b", "different a b"],
+    [1, "show-dispute", "conflict v", "mixedEvidence v"],
+    [2, "required-suite", "missingTest v s", "requiresTest v s", "!passed v s"],
+    [2, "await-suite", "hold v", "missingTest v s"],
+    [2, "await-independent-evidence", "hold v", "hypothesis v", "!corroborated v"],
+    [2, "evidence-incomplete", "invalid v", "hold v"],
+    [2, "counterevidence-blocks", "invalid v", "againstEvidence v"],
+    [2, "changed-evidence", "stale v", "basisChanged v x"],
+    [3, "await-evidence", "needsReview t", "current t v", "hold v", "!againstEvidence v", "!objection v", "!stale v"]
+  ]
+}

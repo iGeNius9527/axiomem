@@ -1,0 +1,373 @@
+mod mcp;
+
+use std::fs;
+use std::io::{self, Read};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use axiomem_core::demo::{release_scenario, research_scenario, workflow_scenario};
+use axiomem_core::{create_store, InitConfig, TeamStore, TraceFormat};
+use axiomem_sdk::AxiomemClient;
+use clap::{Parser, Subcommand, ValueEnum};
+use serde_json::{json, Value};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "axiomem",
+    version,
+    about = "Axiomem (矩刻) — Ontology-based accountable memory & causal provenance for multi-agent collaboration"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Initialize a new local append-only SQLite memory store.
+    Init {
+        /// Path to the new SQLite database file (must be empty/non-existent).
+        db: PathBuf,
+        /// Path to a JSON project configuration file ({title, roster, policies?}).
+        config: PathBuf,
+    },
+    /// Insert new accountable memory (plan, checkpoint, submit, attest, cite, review).
+    Insert {
+        db: PathBuf,
+        actor: String,
+        event_id: String,
+        expected: usize,
+        op: String,
+        /// JSON object string, or '-' to read from stdin.
+        data: String,
+    },
+    /// Update task ownership, handoff lifecycle, or scoped adoption (assign, takeover, offer, accept, cancel, adopt).
+    Update {
+        db: PathBuf,
+        actor: String,
+        event_id: String,
+        expected: usize,
+        op: String,
+        /// JSON object string, or '-' to read from stdin.
+        data: String,
+    },
+    /// Amend or retract prior memory without erasing history (amend_attest, withdraw, revoke, retire, reopen).
+    Amend {
+        db: PathBuf,
+        actor: String,
+        event_id: String,
+        expected: usize,
+        op: String,
+        /// JSON object string, or '-' to read from stdin.
+        data: String,
+    },
+    /// Low-level unified write accepting any valid Axiomem operation.
+    Write {
+        db: PathBuf,
+        actor: String,
+        event_id: String,
+        expected: usize,
+        op: String,
+        /// JSON object string, or '-' to read from stdin.
+        data: String,
+    },
+    /// Query projected memory views as JSON.
+    Query {
+        db: PathBuf,
+        actor: String,
+        #[arg(value_enum)]
+        kind: QueryKind,
+        target: Option<String>,
+        #[arg(long)]
+        at: Option<usize>,
+        #[arg(long)]
+        known: Option<usize>,
+        #[arg(long, default_value_t = 0)]
+        after: usize,
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+    },
+    /// Inspect the human-readable causal event timeline and Maker's Mark provenance tree.
+    Trace {
+        db: PathBuf,
+        #[arg(long)]
+        actor: Option<String>,
+        #[arg(long)]
+        task: Option<String>,
+        #[arg(long)]
+        record: Option<String>,
+        #[arg(long)]
+        at: Option<usize>,
+        #[arg(long)]
+        known: Option<usize>,
+        #[arg(long, value_enum, default_value_t = TraceOutput::Full)]
+        format: TraceOutput,
+    },
+    /// Verify SQLite append-only triggers, ontology fingerprint, and SHA-256 hash chain.
+    Verify { db: PathBuf },
+    /// Generate a self-contained synthetic scenario database for quickstart and testing.
+    Demo {
+        db: PathBuf,
+        #[arg(long, value_enum, default_value_t = DemoScenario::Research)]
+        scenario: DemoScenario,
+        #[arg(long)]
+        stop: Option<usize>,
+    },
+    /// Run a host-bound stdio MCP (Model Context Protocol) server for a single actor.
+    Mcp {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        actor: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum QueryKind {
+    Contract,
+    Board,
+    Resume,
+    Record,
+    History,
+}
+
+impl QueryKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            QueryKind::Contract => "contract",
+            QueryKind::Board => "board",
+            QueryKind::Resume => "resume",
+            QueryKind::Record => "record",
+            QueryKind::History => "history",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum TraceOutput {
+    Full,
+    Timeline,
+    Tree,
+    Json,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum DemoScenario {
+    Workflow,
+    Release,
+    Research,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(Some(output)) => {
+            println!("{output}");
+            ExitCode::SUCCESS
+        }
+        Ok(None) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("{}", json!({ "error": err }));
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<Option<String>, String> {
+    match cli.command {
+        Commands::Init { db, config } => {
+            let raw =
+                fs::read_to_string(&config).map_err(|e| format!("failed to read config: {e}"))?;
+            let cfg: InitConfig =
+                serde_json::from_str(&raw).map_err(|e| format!("invalid config JSON: {e}"))?;
+            create_store(&db, &cfg.title, cfg.roster, cfg.policies).map_err(|e| e.to_string())?;
+            Ok(Some(pretty(&json!({
+                "created": db,
+                "head": 0,
+            }))))
+        }
+        Commands::Insert {
+            db,
+            actor,
+            event_id,
+            expected,
+            op,
+            data,
+        } => {
+            let payload = parse_payload(&data)?;
+            let mut session = AxiomemClient::new(&db)
+                .session(&actor)
+                .map_err(|e| e.to_string())?;
+            let res = session
+                .dispatch_tool_call(
+                    "axiomem_insert",
+                    json!({
+                        "event_id": event_id,
+                        "expected": expected,
+                        "operation": op,
+                        "data": payload,
+                    }),
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(Some(pretty(&res)))
+        }
+        Commands::Update {
+            db,
+            actor,
+            event_id,
+            expected,
+            op,
+            data,
+        } => {
+            let payload = parse_payload(&data)?;
+            let mut session = AxiomemClient::new(&db)
+                .session(&actor)
+                .map_err(|e| e.to_string())?;
+            let res = session
+                .dispatch_tool_call(
+                    "axiomem_update",
+                    json!({
+                        "event_id": event_id,
+                        "expected": expected,
+                        "operation": op,
+                        "data": payload,
+                    }),
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(Some(pretty(&res)))
+        }
+        Commands::Amend {
+            db,
+            actor,
+            event_id,
+            expected,
+            op,
+            data,
+        } => {
+            let payload = parse_payload(&data)?;
+            let mut session = AxiomemClient::new(&db)
+                .session(&actor)
+                .map_err(|e| e.to_string())?;
+            let mapped = if op == "attest" {
+                "amend_attest"
+            } else {
+                op.as_str()
+            };
+            let res = session
+                .dispatch_tool_call(
+                    "axiomem_amend",
+                    json!({
+                        "event_id": event_id,
+                        "expected": expected,
+                        "operation": mapped,
+                        "data": payload,
+                    }),
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(Some(pretty(&res)))
+        }
+        Commands::Write {
+            db,
+            actor,
+            event_id,
+            expected,
+            op,
+            data,
+        } => {
+            let payload = parse_payload(&data)?;
+            let mut session = AxiomemClient::new(&db)
+                .session(&actor)
+                .map_err(|e| e.to_string())?;
+            let receipt = session
+                .write_raw(&event_id, expected, &op, payload)
+                .map_err(|e| e.to_string())?;
+            Ok(Some(pretty(&serde_json::to_value(receipt).unwrap())))
+        }
+        Commands::Query {
+            db,
+            actor,
+            kind,
+            target,
+            at,
+            known,
+            after,
+            limit,
+        } => {
+            let session = AxiomemClient::new(&db)
+                .session(&actor)
+                .map_err(|e| e.to_string())?;
+            let val = session
+                .query(kind.as_str(), target.as_deref(), at, known, after, limit)
+                .map_err(|e| e.to_string())?;
+            Ok(Some(pretty(&val)))
+        }
+        Commands::Trace {
+            db,
+            actor,
+            task,
+            record,
+            at,
+            known,
+            format,
+        } => {
+            if let Some(a) = actor {
+                // Validate actor membership when explicitly specified.
+                let _ = TeamStore::open(&db, &a).map_err(|e| e.to_string())?;
+            }
+            let report =
+                TeamStore::inspect_trace(&db, task.as_deref(), record.as_deref(), at, known)
+                    .map_err(|e| e.to_string())?;
+            let rendered = match format {
+                TraceOutput::Json => pretty(&serde_json::to_value(report).unwrap()),
+                TraceOutput::Full => report.render_pretty(TraceFormat::Full),
+                TraceOutput::Timeline => report.render_pretty(TraceFormat::Timeline),
+                TraceOutput::Tree => report.render_pretty(TraceFormat::Tree),
+            };
+            Ok(Some(rendered))
+        }
+        Commands::Verify { db } => {
+            let report = TeamStore::verify_integrity(&db).map_err(|e| e.to_string())?;
+            Ok(Some(pretty(&serde_json::to_value(report).unwrap())))
+        }
+        Commands::Demo { db, scenario, stop } => {
+            let case = match scenario {
+                DemoScenario::Workflow => workflow_scenario(),
+                DemoScenario::Release => release_scenario(),
+                DemoScenario::Research => research_scenario(),
+            };
+            let head = case.apply(&db, stop).map_err(|e| e.to_string())?;
+            let name = match scenario {
+                DemoScenario::Workflow => "workflow",
+                DemoScenario::Release => "release",
+                DemoScenario::Research => "research",
+            };
+            Ok(Some(pretty(&json!({
+                "created": db,
+                "scenario": name,
+                "head": head,
+                "hint": format!("Run: axiomem trace {}", db.display()),
+            }))))
+        }
+        Commands::Mcp { db, actor } => {
+            mcp::run_stdio_server(&db, &actor)?;
+            Ok(None)
+        }
+    }
+}
+
+fn parse_payload(raw: &str) -> Result<Value, String> {
+    let text = if raw == "-" {
+        let mut buf = String::new();
+        io::stdin()
+            .read_to_string(&mut buf)
+            .map_err(|e| format!("failed to read stdin: {e}"))?;
+        buf
+    } else {
+        raw.to_string()
+    };
+    serde_json::from_str(&text).map_err(|e| format!("invalid JSON payload: {e}"))
+}
+
+fn pretty(val: &Value) -> String {
+    serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string())
+}

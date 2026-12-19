@@ -1,0 +1,24 @@
+{
+  "title": "Independent Research Verification",
+  "roster": {
+    "lead": "lead",
+    "analyst_a": "worker",
+    "analyst_b": "worker",
+    "editor": "reviewer",
+    "source_a": "reviewer",
+    "source_b": "reviewer",
+    "source_c": "reviewer"
+  },
+  "policies": {
+    "claim": {
+      "kind": "research",
+      "signers": ["editor"],
+      "slots": {
+        "dataset_a": { "actors": ["source_a"], "root": "cohort_a" },
+        "dataset_a_mirror": { "actors": ["source_b"], "root": "cohort_a" },
+        "dataset_b": { "actors": ["source_b"], "root": "cohort_b" },
+        "dataset_c": { "actors": ["source_c"], "root": "cohort_c" }
+      }
+    }
+  }
+}

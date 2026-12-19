@@ -1,0 +1,1127 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use axiomem_ontology::{sha256_hex_bytes, Atom, Model};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::assurance::EvidenceState;
+use crate::error::{require, AxiomemError};
+use crate::schema::{
+    check_id, check_text, get_str, is_policy_op, parse_adoptions, parse_inputs, required_fields,
+    Event, Role, TaskPolicy, TaskSpec, CONTENT_LIMIT, DEFAULT_TEXT_LIMIT, GOAL_LIMIT, MAX_TASKS,
+};
+
+/// Live lifecycle status of a scoped cross-task / cross-branch adoption link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdoptionStatus {
+    Active,
+    Superseded,
+    NeedsReview,
+    StaleBasis,
+}
+
+/// Stable scoped adoption link keyed by `(task, finding, purpose)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdoptionLink {
+    pub task: String,
+    pub source_task: String,
+    pub finding: String,
+    pub purpose: String,
+    pub adopted_by: String,
+    pub adopted_at_seq: usize,
+    pub event_id: String,
+}
+
+/// Projected world state at logical horizon `(at, known)`.
+pub struct World {
+    pub title: String,
+    pub roster: BTreeMap<String, Role>,
+    pub tasks: BTreeMap<String, TaskSpec>,
+    pub owner: BTreeMap<String, (String, String)>,
+    pub offers: BTreeMap<String, Event>,
+    pub records: BTreeMap<String, Event>,
+    pub focus: BTreeMap<String, String>,
+    pub reviews: BTreeMap<String, Event>,
+    pub removed: BTreeMap<String, String>,
+    pub adoptions: BTreeMap<(String, String, String), AdoptionLink>,
+    pub history: Vec<Event>,
+    pub evidence: EvidenceState,
+    pub model: Model,
+    has_policies: bool,
+}
+
+impl World {
+    /// Materializes a [`World`] from the work prefix `events` and optional
+    /// retroactive corrections `corrected_by`.
+    pub fn build(
+        title: String,
+        roster: BTreeMap<String, Role>,
+        events: &[Event],
+        corrected_by: &[Event],
+        policies: Option<&BTreeMap<String, TaskPolicy>>,
+    ) -> Result<Self, AxiomemError> {
+        let empty_policies = BTreeMap::new();
+        let pol_ref = policies.unwrap_or(&empty_policies);
+        let has_policies = policies.is_some();
+
+        let mut world = Self {
+            title,
+            roster,
+            tasks: BTreeMap::new(),
+            owner: BTreeMap::new(),
+            offers: BTreeMap::new(),
+            records: BTreeMap::new(),
+            focus: BTreeMap::new(),
+            reviews: BTreeMap::new(),
+            removed: BTreeMap::new(),
+            adoptions: BTreeMap::new(),
+            history: events.to_vec(),
+            evidence: EvidenceState::build(pol_ref, events, corrected_by),
+            model: Model::default(),
+            has_policies,
+        };
+
+        for e in &world.history.clone() {
+            world.apply_event(e);
+        }
+
+        // Late withdrawals may retract an existing review in this snapshot without importing later work.
+        for e in corrected_by {
+            if e.op == "withdraw" {
+                if let Some(review_id) = e.data.get("review").and_then(Value::as_str) {
+                    if world.reviews.contains_key(review_id) {
+                        world.removed.insert(review_id.to_string(), e.id.clone());
+                    }
+                }
+            }
+        }
+
+        let rules = if has_policies {
+            axiomem_ontology::extended_ontology()
+        } else {
+            axiomem_ontology::work_ontology()
+        };
+        let facts = world.emit_facts();
+        world.model = rules.run(facts)?;
+        Ok(world)
+    }
+
+    fn apply_event(&mut self, e: &Event) {
+        let Some(d) = e.data.as_object() else {
+            return;
+        };
+        match e.op.as_str() {
+            "plan" => {
+                if let Some(items) = d.get("tasks").and_then(Value::as_array) {
+                    for item in items {
+                        if let Ok(mut spec) =
+                            serde_json::from_value::<PartialTaskSpec>(item.clone())
+                        {
+                            self.tasks.insert(
+                                spec.id.clone(),
+                                TaskSpec {
+                                    id: spec.id,
+                                    goal: spec.goal,
+                                    criteria: spec.criteria,
+                                    requires: std::mem::take(&mut spec.requires),
+                                    plan_id: e.id.clone(),
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            "assign" | "takeover" | "accept" => {
+                if let Some(task) = d.get("task").and_then(Value::as_str) {
+                    let target = if e.op == "accept" {
+                        e.actor.as_str()
+                    } else {
+                        d.get("to").and_then(Value::as_str).unwrap_or("")
+                    };
+                    self.owner
+                        .insert(task.to_string(), (target.to_string(), e.id.clone()));
+                    self.offers.remove(task);
+                }
+            }
+            "offer" => {
+                if let Some(task) = d.get("task").and_then(Value::as_str) {
+                    self.offers.insert(task.to_string(), e.clone());
+                }
+            }
+            "cancel" => {
+                if let Some(task) = d.get("task").and_then(Value::as_str) {
+                    self.offers.remove(task);
+                }
+            }
+            "checkpoint" | "submit" => {
+                if let Some(task) = d.get("task").and_then(Value::as_str) {
+                    self.records.insert(e.id.clone(), e.clone());
+                    self.focus.insert(task.to_string(), e.id.clone());
+                }
+            }
+            "review" => {
+                self.reviews.insert(e.id.clone(), e.clone());
+            }
+            "withdraw" => {
+                if let Some(review_id) = d.get("review").and_then(Value::as_str) {
+                    self.removed.insert(review_id.to_string(), e.id.clone());
+                }
+            }
+            "reopen" => {
+                if let Some(task) = d.get("task").and_then(Value::as_str) {
+                    self.focus.remove(task);
+                    self.offers.remove(task);
+                }
+            }
+            "adopt" => {
+                if let (Some(task), Some(src), Some(finding), Some(purpose)) = (
+                    d.get("task").and_then(Value::as_str),
+                    d.get("source_task").and_then(Value::as_str),
+                    d.get("finding").and_then(Value::as_str),
+                    d.get("purpose").and_then(Value::as_str),
+                ) {
+                    let key = (task.to_string(), finding.to_string(), purpose.to_string());
+                    self.adoptions.insert(
+                        key,
+                        AdoptionLink {
+                            task: task.to_string(),
+                            source_task: src.to_string(),
+                            finding: finding.to_string(),
+                            purpose: purpose.to_string(),
+                            adopted_by: e.actor.clone(),
+                            adopted_at_seq: e.seq,
+                            event_id: e.id.clone(),
+                        },
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Returns all record IDs consumed by a record event (`inputs` values plus `adoptions`).
+    pub fn consumed_ids(&self, record_event: &Event) -> Vec<String> {
+        let mut deps = Vec::new();
+        if let Some(d) = record_event.data.as_object() {
+            if let Some(inputs) = d.get("inputs").and_then(Value::as_object) {
+                for v in inputs.values() {
+                    if let Some(id) = v.as_str() {
+                        deps.push(id.to_string());
+                    }
+                }
+            }
+            if let Some(adopts) = d.get("adoptions").and_then(Value::as_array) {
+                for v in adopts {
+                    if let Some(id) = v.as_str() {
+                        deps.push(id.to_string());
+                    }
+                }
+            }
+        }
+        deps
+    }
+
+    fn emit_facts(&self) -> Vec<(Atom, String)> {
+        let mut out = Vec::new();
+        for (task_id, item) in &self.tasks {
+            out.push((vec!["task".into(), task_id.clone()], item.plan_id.clone()));
+            for dep in &item.requires {
+                out.push((
+                    vec!["requires".into(), task_id.clone(), dep.clone()],
+                    item.plan_id.clone(),
+                ));
+            }
+        }
+        for (task_id, (agent, ev_id)) in &self.owner {
+            out.push((
+                vec!["assigned".into(), task_id.clone(), agent.clone()],
+                ev_id.clone(),
+            ));
+        }
+        for (task_id, e) in &self.offers {
+            let to = e.data.get("to").and_then(Value::as_str).unwrap_or("");
+            out.push((
+                vec!["offered".into(), task_id.clone(), to.to_string()],
+                e.id.clone(),
+            ));
+        }
+        for (rec_id, e) in &self.records {
+            let task = e.data.get("task").and_then(Value::as_str).unwrap_or("");
+            out.push((
+                vec!["author".into(), rec_id.clone(), e.actor.clone()],
+                rec_id.clone(),
+            ));
+            if e.op == "submit" {
+                out.push((vec!["artifact".into(), rec_id.clone()], rec_id.clone()));
+            }
+            if self.focus.get(task).map(String::as_str) == Some(rec_id.as_str()) {
+                let pred = if e.op == "submit" { "current" } else { "draft" };
+                out.push((
+                    vec![pred.into(), task.to_string(), rec_id.clone()],
+                    rec_id.clone(),
+                ));
+            }
+            for dep in self.consumed_ids(e) {
+                out.push((vec!["uses".into(), rec_id.clone(), dep], rec_id.clone()));
+            }
+        }
+        self.evidence.emit_facts(self, &mut out);
+        for (rev_id, e) in &self.reviews {
+            if !self.removed.contains_key(rev_id) && !self.evidence.obsolete_vote(e) {
+                let verdict = e.data.get("verdict").and_then(Value::as_str).unwrap_or("");
+                let artifact = e.data.get("artifact").and_then(Value::as_str).unwrap_or("");
+                let pred = if verdict == "approve" {
+                    "endorses"
+                } else {
+                    "opposes"
+                };
+                out.push((
+                    vec![pred.into(), artifact.to_string(), e.actor.clone()],
+                    rev_id.clone(),
+                ));
+            }
+        }
+        out
+    }
+
+    /// Computes live [`AdoptionStatus`] for a stored scoped adoption link.
+    pub fn adoption_status(&self, link: &AdoptionLink) -> AdoptionStatus {
+        if self.focus.get(&link.source_task).map(String::as_str) != Some(link.finding.as_str()) {
+            return AdoptionStatus::Superseded;
+        }
+        if self.model.has(&["invalid", &link.finding]) {
+            return AdoptionStatus::NeedsReview;
+        }
+        if self
+            .evidence
+            .changes
+            .get(&link.finding)
+            .is_some_and(|c| c.seq > link.adopted_at_seq)
+        {
+            return AdoptionStatus::StaleBasis;
+        }
+        AdoptionStatus::Active
+    }
+
+    /// Computes required upstream inputs (`task -> currently usable focus record ID`).
+    pub fn required_inputs(&self, task: &str) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        if let Some(spec) = self.tasks.get(task) {
+            for dep in &spec.requires {
+                if self.model.has(&["done", dep]) {
+                    if let Some(rec) = self.focus.get(dep) {
+                        out.insert(dep.clone(), rec.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Derives the human-readable state label of a task.
+    pub fn state(&self, task: &str) -> &'static str {
+        let m = &self.model;
+        let v = self.focus.get(task).map(String::as_str);
+        if self.offers.contains_key(task) {
+            return if !m.has(&["blocked", task]) {
+                "OFFERED"
+            } else {
+                "BLOCKED"
+            };
+        }
+        if m.has(&["done", task]) {
+            return "DONE";
+        }
+        if m.has(&["blocked", task]) {
+            return "BLOCKED";
+        }
+        if !self.owner.contains_key(task) {
+            return "UNASSIGNED";
+        }
+        let Some(rec) = v else {
+            return "READY";
+        };
+        if m.has(&["stale", rec]) {
+            return "RECHECK";
+        }
+        if m.has(&["conflict", rec]) {
+            return "CONFLICT";
+        }
+        if m.has(&["againstEvidence", rec]) {
+            return "REWORK";
+        }
+        if m.has(&["hold", rec]) && !m.has(&["objection", rec]) {
+            return "EVIDENCE";
+        }
+        if m.has(&["objection", rec]) {
+            return "REWORK";
+        }
+        if m.has(&["needsReview", task]) {
+            return "REVIEW";
+        }
+        "RUNNING"
+    }
+
+    fn validate_plan(&self, items: &[Value]) -> Result<(), AxiomemError> {
+        require(
+            !items.is_empty() && self.tasks.len() + items.len() <= MAX_TASKS,
+            format!("plan must include 1..={MAX_TASKS} total tasks"),
+        )?;
+        let mut graph: BTreeMap<String, Vec<String>> = self
+            .tasks
+            .iter()
+            .map(|(k, v)| (k.clone(), v.requires.clone()))
+            .collect();
+
+        for item in items {
+            let obj = item
+                .as_object()
+                .ok_or_else(|| AxiomemError::Rejected("each task must be a JSON object".into()))?;
+            let keys: BTreeSet<&str> = obj.keys().map(String::as_str).collect();
+            let expected: BTreeSet<&str> =
+                ["id", "goal", "criteria", "requires"].into_iter().collect();
+            require(
+                keys == expected,
+                "each task requires exact fields: id, goal, criteria, requires",
+            )?;
+            let id = check_id(get_str(obj, "id")?)?;
+            check_text(get_str(obj, "goal")?, GOAL_LIMIT)?;
+            check_text(get_str(obj, "criteria")?, DEFAULT_TEXT_LIMIT)?;
+            require(
+                !graph.contains_key(id),
+                format!("task ID '{id}' already exists"),
+            )?;
+            let deps_val = obj
+                .get("requires")
+                .and_then(Value::as_array)
+                .ok_or_else(|| AxiomemError::Rejected("task 'requires' must be an array".into()))?;
+            let mut deps = Vec::with_capacity(deps_val.len());
+            let mut seen = BTreeSet::new();
+            for dep in deps_val {
+                let dep_id = dep.as_str().ok_or_else(|| {
+                    AxiomemError::Rejected("dependency must be a string ID".into())
+                })?;
+                check_id(dep_id)?;
+                require(
+                    seen.insert(dep_id),
+                    format!("duplicate dependency '{dep_id}' on task '{id}'"),
+                )?;
+                deps.push(dep_id.to_string());
+            }
+            graph.insert(id.to_string(), deps);
+        }
+
+        // Topological sort to reject cycles and undefined dependencies.
+        let mut resolved: BTreeSet<String> = BTreeSet::new();
+        while !graph.is_empty() {
+            let ready: Vec<String> = graph
+                .iter()
+                .filter(|(_, deps)| deps.iter().all(|d| resolved.contains(d)))
+                .map(|(t, _)| t.clone())
+                .collect();
+            require(
+                !ready.is_empty(),
+                "plan contains cyclic or undefined task dependencies",
+            )?;
+            for t in ready {
+                graph.remove(&t);
+                resolved.insert(t);
+            }
+        }
+        Ok(())
+    }
+
+    /// Strictly validates an incoming command against role, schema, and ontology rules.
+    pub fn validate(&self, actor: &str, op: &str, data: &Value) -> Result<(), AxiomemError> {
+        let role = self
+            .roster
+            .get(actor)
+            .copied()
+            .ok_or_else(|| AxiomemError::Rejected(format!("unauthorized actor '{actor}'")))?;
+        require(
+            role.allows(op),
+            format!(
+                "role '{}' is not permitted to perform '{op}'",
+                role.as_str()
+            ),
+        )?;
+        if is_policy_op(op) && !self.has_policies {
+            return Err(AxiomemError::Rejected(
+                "domain evidence operations require a policy-configured project (format = 2)"
+                    .into(),
+            ));
+        }
+        crate::schema::check_payload_keys(op, data)?;
+        let d = data.as_object().expect("check_payload_keys ensured object");
+
+        if op == "plan" {
+            let tasks = d
+                .get("tasks")
+                .and_then(Value::as_array)
+                .ok_or_else(|| AxiomemError::Rejected("field 'tasks' must be an array".into()))?;
+            return self.validate_plan(tasks);
+        }
+
+        let task = check_id(get_str(d, "task")?)?;
+        require(
+            self.tasks.contains_key(task),
+            format!("unknown task '{task}'"),
+        )?;
+        let owner = self.owner.get(task).map(|(o, _)| o.as_str());
+        let focus = self.focus.get(task).map(String::as_str);
+        let offer = self.offers.get(task);
+        let m = &self.model;
+
+        if d.contains_key("reason") {
+            check_text(get_str(d, "reason")?, DEFAULT_TEXT_LIMIT)?;
+        }
+        if d.contains_key("to") {
+            let to = check_id(get_str(d, "to")?)?;
+            require(
+                Some(to) != owner && self.roster.get(to) == Some(&Role::Worker),
+                "target assignee must be a different worker",
+            )?;
+        }
+
+        if is_policy_op(op) {
+            return self.evidence.validate(self, actor, op, d);
+        }
+
+        match op {
+            "assign" => {
+                require(
+                    owner.is_none(),
+                    "task already assigned; use handoff (offer/accept) or lead takeover",
+                )?;
+            }
+            "takeover" => {
+                require(
+                    owner.is_some() && !m.has(&["done", task]) && !m.has(&["needsReview", task]),
+                    "task cannot be taken over in its current state",
+                )?;
+            }
+            "checkpoint" | "submit" => {
+                require(
+                    m.has(&["canWork", task, actor]),
+                    "cannot write: not current owner, upstream blocked, handoff frozen, done, or awaiting review",
+                )?;
+                let inputs = parse_inputs(d)?;
+                require(
+                    inputs == self.required_inputs(task),
+                    "input version mismatch; re-read resume.required_inputs and revalidate",
+                )?;
+                let adopted_refs = parse_adoptions(d)?;
+                for finding_id in &adopted_refs {
+                    let has_active = self.adoptions.values().any(|link| {
+                        link.task == task
+                            && link.finding == *finding_id
+                            && self.adoption_status(link) == AdoptionStatus::Active
+                    });
+                    require(
+                        has_active,
+                        format!(
+                            "finding '{finding_id}' does not have an active adoption link on task '{task}'"
+                        ),
+                    )?;
+                }
+                check_text(get_str(d, "content")?, CONTENT_LIMIT)?;
+                if op == "checkpoint" {
+                    check_text(get_str(d, "progress")?, DEFAULT_TEXT_LIMIT)?;
+                    check_text(get_str(d, "next_step")?, DEFAULT_TEXT_LIMIT)?;
+                } else {
+                    check_text(get_str(d, "summary")?, DEFAULT_TEXT_LIMIT)?;
+                }
+            }
+            "offer" => {
+                let cp = check_id(get_str(d, "checkpoint")?)?;
+                let ok = m.has(&["canWork", task, actor])
+                    && focus == Some(cp)
+                    && m.has(&["draft", task, cp])
+                    && self.records.get(cp).is_some_and(|r| r.actor == actor)
+                    && !m.has(&["stale", cp]);
+                require(
+                    ok,
+                    "handoff offer requires your latest non-stale checkpoint on this task",
+                )?;
+            }
+            "accept" | "cancel" => {
+                let offer_id = check_id(get_str(d, "offer")?)?;
+                let hand = offer.filter(|h| h.id == offer_id).ok_or_else(|| {
+                    AxiomemError::Rejected("handoff offer is invalid or expired".into())
+                })?;
+                if op == "accept" {
+                    require(
+                        m.has(&["canAccept", task, actor]),
+                        "not eligible to accept handoff or upstream dependency invalidated",
+                    )?;
+                } else {
+                    let recipient = hand.data.get("to").and_then(Value::as_str);
+                    require(
+                        owner == Some(actor) || role == Role::Lead || recipient == Some(actor),
+                        "only the current owner, recipient, or lead may cancel this handoff",
+                    )?;
+                }
+            }
+            "adopt" => {
+                let src_task = check_id(get_str(d, "source_task")?)?;
+                let finding = check_id(get_str(d, "finding")?)?;
+                check_text(get_str(d, "purpose")?, DEFAULT_TEXT_LIMIT)?;
+                require(
+                    self.tasks.contains_key(src_task) && src_task != task,
+                    "source_task must be a different existing task",
+                )?;
+                if role == Role::Worker {
+                    require(
+                        m.has(&["canWork", task, actor]),
+                        "worker may only adopt findings into a task where canWork holds",
+                    )?;
+                }
+                let src_rec = self.records.get(finding).ok_or_else(|| {
+                    AxiomemError::Rejected(format!("finding record '{finding}' does not exist"))
+                })?;
+                require(
+                    src_rec.data.get("task").and_then(Value::as_str) == Some(src_task),
+                    format!("finding '{finding}' does not belong to source task '{src_task}'"),
+                )?;
+                require(
+                    m.has(&["published", finding])
+                        && !m.has(&["invalid", finding])
+                        && !m.has(&["stale", finding]),
+                    format!("finding '{finding}' is not currently usable (must be published, valid, and non-stale)"),
+                )?;
+            }
+            "review" => {
+                let artifact = check_id(get_str(d, "artifact")?)?;
+                let verdict = get_str(d, "verdict")?;
+                if let Some(policy) = self.evidence.policies.get(task) {
+                    require(
+                        policy.signers.iter().any(|s| s == actor),
+                        "evidence providers cannot substitute for designated independent signers",
+                    )?;
+                    if policy.kind == crate::schema::PolicyKind::Research && verdict == "approve" {
+                        require(
+                            !m.has(&["hold", artifact]) && !m.has(&["againstEvidence", artifact]),
+                            "research approval requires at least 2 independent supporting roots and zero counterevidence",
+                        )?;
+                    }
+                }
+                require(
+                    focus == Some(artifact)
+                        && m.has(&["current", task, artifact])
+                        && !m.has(&["stale", artifact]),
+                    "review target is not the current non-stale submission",
+                )?;
+                require(
+                    matches!(verdict, "approve" | "reject"),
+                    "review verdict must be 'approve' or 'reject'",
+                )?;
+                require(
+                    !m.has(&["author", artifact, actor])
+                        && !m.has(&["endorses", artifact, actor])
+                        && !m.has(&["opposes", artifact, actor]),
+                    "self-review and duplicate votes are forbidden; withdraw your prior vote first",
+                )?;
+            }
+            "withdraw" => {
+                let rev_id = check_id(get_str(d, "review")?)?;
+                let vote = self
+                    .reviews
+                    .get(rev_id)
+                    .ok_or_else(|| AxiomemError::Rejected(format!("unknown review '{rev_id}'")))?;
+                require(
+                    vote.actor == actor
+                        && vote.data.get("task").and_then(Value::as_str) == Some(task)
+                        && !self.removed.contains_key(rev_id),
+                    "can only withdraw your own active review on this task",
+                )?;
+            }
+            "reopen" => {
+                require(
+                    focus.is_some_and(|v| m.has(&["current", task, v])),
+                    "can only reopen a task with a current submitted artifact",
+                )?;
+            }
+            _ => return Err(AxiomemError::Rejected(format!("unknown operation '{op}'"))),
+        }
+
+        Ok(())
+    }
+
+    /// Computes domain-evidence actions available to `actor` on policy task `task`.
+    pub fn actions_for(&self, actor: &str, task: &str) -> Vec<&'static str> {
+        let Some(policy) = self.evidence.policies.get(task) else {
+            return Vec::new();
+        };
+        let Some(v) = self.focus.get(task).map(String::as_str) else {
+            return Vec::new();
+        };
+        let m = &self.model;
+        if !(m.has(&["current", task, v]) && !m.has(&["stale", v])) {
+            return Vec::new();
+        }
+        if policy.signers.iter().any(|s| s == actor) {
+            if !m.has(&["endorses", v, actor]) && !m.has(&["opposes", v, actor]) {
+                if m.has(&["againstEvidence", v]) {
+                    return vec!["investigate"];
+                }
+                if policy.kind == crate::schema::PolicyKind::Release || !m.has(&["hold", v]) {
+                    return vec!["review"];
+                }
+            }
+            return Vec::new();
+        }
+        if m.has(&["mixedEvidence", v]) || m.has(&["againstEvidence", v]) {
+            let is_provider = policy
+                .slots
+                .values()
+                .any(|s| s.actors.iter().any(|a| a == actor));
+            return if is_provider {
+                vec!["investigate"]
+            } else {
+                Vec::new()
+            };
+        }
+        if !m.has(&["hold", v]) {
+            return Vec::new();
+        }
+        for (slot_id, slot) in &policy.slots {
+            if !slot.actors.iter().any(|a| a == actor) {
+                continue;
+            }
+            match policy.kind {
+                crate::schema::PolicyKind::Release if m.has(&["missingTest", v, slot_id]) => {
+                    return vec!["attest"];
+                }
+                crate::schema::PolicyKind::Research => {
+                    if let Some(ref root) = slot.root {
+                        if !self
+                            .evidence
+                            .retired
+                            .contains_key(&(task.to_string(), root.clone()))
+                            && !m.has(&["backs", v, root])
+                        {
+                            return vec!["attest"];
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Vec::new()
+    }
+
+    /// Describes a single record without its bulky `content` body.
+    pub fn describe_record(&self, id: &str) -> Option<Value> {
+        let e = self.records.get(id)?;
+        let d = e.data.as_object()?;
+        let task = d.get("task").and_then(Value::as_str).unwrap_or("");
+        let content = d.get("content").and_then(Value::as_str).unwrap_or("");
+        let summary = if e.op == "checkpoint" {
+            d.get("progress")
+        } else {
+            d.get("summary")
+        };
+        let adoptions = d.get("adoptions").cloned().unwrap_or_else(|| json!([]));
+        Some(json!({
+            "id": id,
+            "task": task,
+            "by": e.actor,
+            "kind": e.op,
+            "summary": summary,
+            "next_step": d.get("next_step"),
+            "sha256": sha256_hex_bytes(content.as_bytes()),
+            "inputs": d.get("inputs"),
+            "adoptions": adoptions,
+            "stale": self.model.has(&["stale", id]),
+            "usable": self.model.has(&["published", id]) && !self.model.has(&["invalid", id]),
+            "current": self.focus.get(task).map(String::as_str) == Some(id),
+            "assurance": self.evidence.status(self, id),
+        }))
+    }
+
+    /// Builds the `contract` payload describing roles, allowed operations, and ontology identity.
+    pub fn contract(&self, actor: &str) -> Value {
+        let role = self.roster[actor];
+        let mut allowed: BTreeMap<&str, &[&str]> = BTreeMap::new();
+        for &op in role.allowed_ops() {
+            if !is_policy_op(op) || self.has_policies {
+                if let Some(fields) = required_fields(op) {
+                    allowed.insert(op, fields);
+                }
+            }
+        }
+        let rules = if self.has_policies {
+            axiomem_ontology::extended_ontology()
+        } else {
+            axiomem_ontology::work_ontology()
+        };
+        json!({
+            "title": self.title,
+            "roster": self.roster,
+            "role": role,
+            "allowed": allowed,
+            "policies": self.evidence.policies,
+            "ontology": rules.id(),
+            "ontology_fingerprint": rules.fingerprint(),
+        })
+    }
+
+    /// Builds the `board` overview payload for `actor`.
+    pub fn board(&self, actor: &str) -> Value {
+        let role = self.roster[actor];
+        let m = &self.model;
+        let tasks: Vec<Value> = self
+            .tasks
+            .values()
+            .map(|item| {
+                let t = item.id.as_str();
+                let owner = self.owner.get(t).map(|(o, _)| o.clone());
+                let recipient = self
+                    .offers
+                    .get(t)
+                    .and_then(|e| e.data.get("to").and_then(Value::as_str).map(String::from));
+                let reviewer_turn = role == Role::Reviewer
+                    && if self.evidence.policies.contains_key(t) {
+                        !self.actions_for(actor, t).is_empty()
+                    } else {
+                        m.has(&["needsReview", t])
+                    };
+                let my_turn = m.has(&["canWork", t, actor])
+                    || m.has(&["canAccept", t, actor])
+                    || reviewer_turn
+                    || (role == Role::Lead && owner.is_none());
+                json!({
+                    "id": t,
+                    "goal": item.goal,
+                    "requires": item.requires,
+                    "owner": owner,
+                    "state": self.state(t),
+                    "record": self.focus.get(t),
+                    "recipient": recipient,
+                    "blocked_by": m.values("blockedBy", t),
+                    "my_turn": my_turn,
+                })
+            })
+            .collect();
+        json!({
+            "project": self.title,
+            "tasks": tasks,
+        })
+    }
+
+    /// Builds the rich `resume` handoff packet for a task.
+    pub fn resume(&self, actor: &str, task: &str) -> Result<Value, AxiomemError> {
+        let plan = self
+            .tasks
+            .get(task)
+            .ok_or_else(|| AxiomemError::Rejected(format!("unknown task '{task}'")))?;
+        let m = &self.model;
+        let v = self.focus.get(task).map(String::as_str);
+        let (owner, assignment) = match self.owner.get(task) {
+            Some((o, a)) => (Some(o.as_str()), Some(a.as_str())),
+            None => (None, None),
+        };
+        let state = self.state(task);
+        let handoff = self.offers.get(task);
+        let blocks = m.values("blockedBy", task);
+        let parents = m.values("upstream", task);
+        let role = self.roster[actor];
+        let reviewers: Vec<String> = self
+            .roster
+            .iter()
+            .filter(|(_, &r)| r == Role::Reviewer)
+            .map(|(n, _)| n.clone())
+            .collect();
+
+        let action = if m.has(&["canAccept", task, actor]) {
+            "accept"
+        } else if m.has(&["canWork", task, actor]) {
+            if state == "RECHECK" {
+                "revalidate"
+            } else {
+                "work"
+            }
+        } else if role == Role::Lead && owner.is_none() {
+            "assign"
+        } else if role == Role::Reviewer && self.evidence.policies.contains_key(task) {
+            self.actions_for(actor, task)
+                .into_iter()
+                .next()
+                .unwrap_or(if blocks.is_empty() { "observe" } else { "wait" })
+        } else if role == Role::Reviewer && m.has(&["needsReview", task]) {
+            "review"
+        } else if !blocks.is_empty() {
+            "wait"
+        } else {
+            "observe"
+        };
+
+        // Build lineage for task + upstream parents + adopted findings.
+        let mut lineage = Vec::new();
+        let mut seen_rec_ids = BTreeSet::new();
+        let mut task_chain: Vec<&str> = vec![task];
+        task_chain.extend(parents.iter().map(String::as_str));
+        for t in task_chain {
+            if let Some(rec_id) = self.focus.get(t) {
+                if seen_rec_ids.insert(rec_id.clone()) {
+                    if let Some(mut rec) = self.describe_record(rec_id) {
+                        let votes: Vec<Value> = self
+                            .reviews
+                            .iter()
+                            .filter(|(_, e)| {
+                                e.data.get("artifact").and_then(Value::as_str)
+                                    == Some(rec_id.as_str())
+                            })
+                            .map(|(k, e)| {
+                                json!({
+                                    "id": k,
+                                    "by": e.actor,
+                                    "verdict": e.data.get("verdict"),
+                                    "reason": e.data.get("reason"),
+                                    "withdrawn_by": self.removed.get(k),
+                                    "outdated": self.evidence.obsolete_vote(e),
+                                })
+                            })
+                            .collect();
+                        rec.as_object_mut()
+                            .expect("describe_record returns object")
+                            .insert("votes".into(), Value::Array(votes));
+                        if t == task {
+                            rec.as_object_mut()
+                                .expect("describe_record returns object")
+                                .remove("assurance");
+                        }
+                        lineage.push(rec);
+                    }
+                }
+            }
+        }
+
+        let task_adoptions: Vec<Value> = self
+            .adoptions
+            .values()
+            .filter(|link| link.task == task)
+            .map(|link| {
+                json!({
+                    "source_task": link.source_task,
+                    "finding": link.finding,
+                    "purpose": link.purpose,
+                    "adopted_by": link.adopted_by,
+                    "adopted_at_seq": link.adopted_at_seq,
+                    "event_id": link.event_id,
+                    "status": self.adoption_status(link),
+                })
+            })
+            .collect();
+
+        // Compute explicit old/new diff for required inputs and adopted findings.
+        let req_inputs = self.required_inputs(task);
+        let mut diff = Vec::new();
+        if let Some(rec_id) = v {
+            let rec_ev = &self.records[rec_id];
+            if let Some(inputs) = rec_ev.data.get("inputs").and_then(Value::as_object) {
+                for (dep_task, old_val) in inputs {
+                    if let Some(old_id) = old_val.as_str() {
+                        let usable_now = req_inputs.get(dep_task).map(String::as_str);
+                        let basis_changed = m.has(&["basisChanged", rec_id, old_id]);
+                        if usable_now != Some(old_id) || basis_changed {
+                            let mut entry = json!({
+                                "task": dep_task,
+                                "used": old_id,
+                                "usable_now": usable_now,
+                            });
+                            if basis_changed {
+                                entry
+                                    .as_object_mut()
+                                    .unwrap()
+                                    .insert("evidence_changed".into(), Value::Bool(true));
+                            }
+                            diff.push(entry);
+                        }
+                    }
+                }
+            }
+            if let Some(adopts) = rec_ev.data.get("adoptions").and_then(Value::as_array) {
+                for val in adopts {
+                    if let Some(finding_id) = val.as_str() {
+                        let src_task = self
+                            .records
+                            .get(finding_id)
+                            .and_then(|e| e.data.get("task").and_then(Value::as_str))
+                            .unwrap_or("");
+                        let is_usable =
+                            m.has(&["published", finding_id]) && !m.has(&["invalid", finding_id]);
+                        let basis_changed = m.has(&["basisChanged", rec_id, finding_id]);
+                        if !is_usable || basis_changed {
+                            let mut entry = json!({
+                                "task": src_task,
+                                "used": finding_id,
+                                "usable_now": if is_usable { Some(finding_id) } else { None },
+                                "kind": "adoption",
+                            });
+                            if basis_changed {
+                                entry
+                                    .as_object_mut()
+                                    .unwrap()
+                                    .insert("evidence_changed".into(), Value::Bool(true));
+                            }
+                            diff.push(entry);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut goals: Vec<Atom> = vec![
+            vec!["done".into(), task.into()],
+            vec!["canWork".into(), task.into(), actor.into()],
+            vec!["canAccept".into(), task.into(), actor.into()],
+            vec!["needsReview".into(), task.into()],
+        ];
+        if let Some(o) = owner {
+            goals.push(vec!["assigned".into(), task.into(), o.into()]);
+        }
+        if let Some(rec_id) = v {
+            goals.push(vec!["stale".into(), rec_id.into()]);
+            goals.push(vec!["conflict".into(), rec_id.into()]);
+            goals.push(vec!["invalid".into(), rec_id.into()]);
+        }
+        for b in &blocks {
+            goals.push(vec!["blockedBy".into(), task.into(), b.clone()]);
+        }
+        for x in &parents {
+            goals.push(vec!["done".into(), x.clone()]);
+            if let Some(k) = self.focus.get(x) {
+                goals.push(vec!["invalid".into(), k.clone()]);
+                goals.push(vec!["conflict".into(), k.clone()]);
+            }
+        }
+
+        let mut transfers = Vec::new();
+        for e in self.history.iter().rev() {
+            let matches_task = e.data.get("task").and_then(Value::as_str) == Some(task);
+            if matches_task
+                && matches!(
+                    e.op.as_str(),
+                    "takeover" | "offer" | "accept" | "assign" | "cancel" | "reopen"
+                )
+            {
+                let mut map = e.data.as_object().cloned().unwrap_or_default();
+                map.insert("event".into(), Value::String(e.id.clone()));
+                map.insert("actor".into(), Value::String(e.actor.clone()));
+                map.insert("operation".into(), Value::String(e.op.clone()));
+                transfers.push(Value::Object(map));
+                if transfers.len() == 4 {
+                    break;
+                }
+            }
+        }
+
+        let latest = v.and_then(|id| self.describe_record(id));
+        let suggestion: Option<String> = if action == "work"
+            && matches!(state, "CONFLICT" | "REWORK")
+        {
+            Some(
+                "Inspect review objections and submit a repaired artifact for independent review."
+                    .into(),
+            )
+        } else if action == "revalidate" {
+            Some("Compare used vs. usable_now inputs/evidence, refresh adoptions if needed, and submit a revalidated record.".into())
+        } else if action == "work" {
+            let next_step = latest
+                .as_ref()
+                .filter(|r| r.get("kind").and_then(Value::as_str) == Some("checkpoint"))
+                .and_then(|r| r.get("next_step").and_then(Value::as_str));
+            Some(
+                next_step
+                    .unwrap_or("Execute according to acceptance criteria and submit the artifact.")
+                    .to_string(),
+            )
+        } else if action == "wait" {
+            Some("Wait for blocking upstream tasks to recover, then re-read resume.".into())
+        } else if action == "accept" {
+            Some(
+                if diff.is_empty() {
+                    "Verify the handoff offer and input versions, then accept."
+                } else {
+                    "Upstream inputs changed since checkpoint; accept then immediately revalidate."
+                }
+                .into(),
+            )
+        } else if action == "review" {
+            Some("Read the current artifact and verify criteria before recording a verdict.".into())
+        } else if action == "attest" {
+            Some("Read the artifact content & SHA-256 digest, verify the slot, and attest.".into())
+        } else if action == "investigate" {
+            Some("Inspect conflicting evidence or counterexamples; preserve objections and amend explicitly if needed.".into())
+        } else if action == "assign" {
+            Some("Assign a worker to this task.".into())
+        } else {
+            None
+        };
+
+        let blockers: Vec<Value> = blocks
+            .iter()
+            .map(|b| {
+                let status = self.state(b);
+                let mut contact: Vec<String> = if matches!(status, "REVIEW" | "CONFLICT") {
+                    reviewers.clone()
+                } else if let Some((o, _)) = self.owner.get(b) {
+                    vec![o.clone()]
+                } else {
+                    self.roster
+                        .iter()
+                        .filter(|(_, &r)| r == Role::Lead)
+                        .map(|(n, _)| n.clone())
+                        .collect()
+                };
+                if self.evidence.policies.contains_key(b)
+                    && matches!(status, "REVIEW" | "CONFLICT" | "EVIDENCE" | "REWORK")
+                {
+                    let active_rev: Vec<String> = reviewers
+                        .iter()
+                        .filter(|r| !self.actions_for(r, b).is_empty())
+                        .cloned()
+                        .collect();
+                    if !active_rev.is_empty() {
+                        contact = active_rev;
+                    }
+                }
+                json!({
+                    "task": b,
+                    "state": status,
+                    "contact": contact,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "project": self.title,
+            "task": plan,
+            "policy": self.evidence.policies.get(task),
+            "state": state,
+            "owner": owner,
+            "assignment": assignment,
+            "handoff": handoff,
+            "transitions": transfers,
+            "last_record": latest,
+            "required_inputs": req_inputs,
+            "adoptions": task_adoptions,
+            "changes": diff,
+            "blockers": blockers,
+            "evidence": lineage,
+            "next_action": action,
+            "next_step": suggestion,
+            "proof": m.explain(&goals),
+        }))
+    }
+}
+
+#[derive(Deserialize)]
+struct PartialTaskSpec {
+    id: String,
+    goal: String,
+    criteria: String,
+    requires: Vec<String>,
+}

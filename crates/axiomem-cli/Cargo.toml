@@ -1,0 +1,20 @@
+[package]
+name = "axiomem-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "CLI, human causal trace inspector, and built-in stdio MCP server for Axiomem."
+
+[[bin]]
+name = "axiomem"
+path = "src/main.rs"
+
+[dependencies]
+axiomem-ontology.workspace = true
+axiomem-core.workspace = true
+axiomem-sdk.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true

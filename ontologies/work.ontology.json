@@ -1,0 +1,53 @@
+{
+  "id": "axiomem-work/1",
+  "types": ["Task", "Agent", "Record"],
+  "base": {
+    "task": ["Task"],
+    "requires": ["Task", "Task"],
+    "assigned": ["Task", "Agent"],
+    "offered": ["Task", "Agent"],
+    "draft": ["Task", "Record"],
+    "current": ["Task", "Record"],
+    "artifact": ["Record"],
+    "uses": ["Record", "Record"],
+    "author": ["Record", "Agent"],
+    "endorses": ["Record", "Agent"],
+    "opposes": ["Record", "Agent"]
+  },
+  "derived": {
+    "upstream": ["Task", "Task"],
+    "support": ["Record"],
+    "objection": ["Record"],
+    "conflict": ["Record"],
+    "published": ["Record"],
+    "invalid": ["Record"],
+    "stale": ["Record"],
+    "done": ["Task"],
+    "blockedBy": ["Task", "Task"],
+    "blocked": ["Task"],
+    "frozen": ["Task"],
+    "needsReview": ["Task"],
+    "canWork": ["Task", "Agent"],
+    "canAccept": ["Task", "Agent"]
+  },
+  "rules": [
+    [1, "direct", "upstream t d", "requires t d"],
+    [1, "transitive", "upstream t d", "requires t m", "upstream m d"],
+    [1, "for", "support v", "endorses v a"],
+    [1, "against", "objection v", "opposes v a"],
+    [1, "both", "conflict v", "support v", "objection v"],
+    [1, "live", "published v", "current t v"],
+    [1, "freeze", "frozen t", "offered t a"],
+    [2, "superseded", "invalid v", "artifact v", "!published v"],
+    [2, "unverified", "invalid v", "artifact v", "!support v"],
+    [2, "negative", "invalid v", "objection v"],
+    [2, "broken-input", "stale v", "uses v x", "invalid x"],
+    [2, "invalid-lineage", "invalid v", "artifact v", "stale v"],
+    [3, "complete", "done t", "current t v", "!invalid v"],
+    [3, "review", "needsReview t", "current t v", "!support v", "!objection v", "!stale v"],
+    [4, "incomplete-ancestor", "blockedBy t d", "upstream t d", "!done d"],
+    [4, "wait", "blocked t", "blockedBy t d"],
+    [5, "handoff", "canAccept t a", "offered t a", "!blocked t", "!done t", "!needsReview t"],
+    [5, "work", "canWork t a", "assigned t a", "!blocked t", "!frozen t", "!done t", "!needsReview t"]
+  ]
+}

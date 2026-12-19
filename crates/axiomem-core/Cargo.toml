@@ -1,0 +1,19 @@
+[package]
+name = "axiomem-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Local-first SQLite append-only store, ontological world projection, domain assurance, scoped adoption, and causal trace engine for Axiomem."
+
+[dependencies]
+axiomem-ontology.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

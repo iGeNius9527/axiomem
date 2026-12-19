@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run workspace tests (includes 65,536 + 1,940 exhaustive checks)
+        run: cargo test --workspace
+      - name: Build release binary
+        run: cargo build --release
+
+  python-sdk:
+    name: Python SDK (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build axiomem CLI binary
+        run: cargo build --release -p axiomem-cli
+      - name: Run Python SDK & stdio MCP tests
+        env:
+          PYTHONPATH: sdks/python/src
+          AXIOMEM_BIN: ${{ github.workspace }}/target/release/axiomem
+        run: python3 -B -m unittest discover -s sdks/python/tests -v
+      - name: Run handoff example
+        env:
+          PYTHONPATH: sdks/python/src
+          AXIOMEM_BIN: ${{ github.workspace }}/target/release/axiomem
+        run: python3 -B examples/python_agent_handoff.py
