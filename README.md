@@ -45,12 +45,13 @@ flowchart TD
 | `ontologies/` | Declarative JSON ontologies (`work.ontology.json`, `evidence.ontology.json`). |
 | `crates/axiomem-ontology` | Pure-Rust typed, stratified Datalog reasoner with deterministic Proof DAG explanations (`explain`). |
 | `crates/axiomem-core` | Local SQLite append-only store (`rusqlite` bundled), SHA-256 hash chain, dual-graph projection, domain assurance, scoped adoption, and causal `trace` engine. |
-| `crates/axiomem-sdk` | Ergonomic Rust Agent SDK (`Insert` / `Update` / `Amend` / `Query`) + universal LLM tool JSON Schemas & dispatcher. |
-| `crates/axiomem-bench` | Native Rust 5-track benchmark & regression-tracking engine (`ontology`, `provenance`, `dirty_rdf`, `handoff`, `invariants`). |
-| `crates/axiomem-cli` | `axiomem` binary (`init`, `insert`, `update`, `amend`, `write`, `query`, `trace`, `verify`, `demo`, `bench`, and built-in stdio `mcp` server). |
-| `benchmarks/` | 17 pinned, SHA-256-verified open-source datasets, [baseline.json](benchmarks/baseline.json), license notices, and bilingual guides. |
+| `crates/axiomem-retrieval` | Zero-LLM `xMemory`-inspired hierarchical memory, Fano-bounded grouping (`n_max=12`), supersession detachment, and Stage I/II adaptive retrieval with pluggable `Embedder` & `UncertaintyEstimator` traits. |
+| `crates/axiomem-sdk` | Ergonomic Rust Agent SDK (`Insert` / `Update` / `Amend` / `Query` + `search`) + universal LLM tool JSON Schemas & dispatcher. |
+| `crates/axiomem-bench` | Native Rust 6-track benchmark & regression-tracking engine (`ontology`, `provenance`, `dirty_rdf`, `handoff`, `invariants`, `retrieval`). |
+| `crates/axiomem-cli` | `axiomem` binary (`init`, `insert`, `update`, `amend`, `write`, `query`, `search`, `trace`, `verify`, `demo`, `bench`, and built-in stdio `mcp` server). |
+| `benchmarks/` | 18 pinned, SHA-256-verified open-source & retrieval datasets, [baseline.json](benchmarks/baseline.json), license notices, and bilingual guides. |
 | `sdks/python` | Zero-dependency Python 3.9+ Agent SDK with OpenAI / Anthropic tool schemas and `ToolDispatcher`. |
-| `docs/` | Deep technical reference ([architecture.md](docs/architecture.md)) and Chinese guide ([guide.zh-CN.md](docs/guide.zh-CN.md)). |
+| `docs/` | Deep technical reference ([architecture.md](docs/architecture.md)), `xMemory` integration ([xmemory-integration.md](docs/xmemory-integration.md)), and Chinese guides ([guide.zh-CN.md](docs/guide.zh-CN.md), [xmemory-integration.zh-CN.md](docs/xmemory-integration.zh-CN.md)). |
 | `examples/` | Ready-to-use team/policy configs and end-to-end multi-model handoff script. |
 
 ---
@@ -66,20 +67,21 @@ flowchart TD
 | **Domain Assurance Policies** | Built-in `release` policy (content-bound test suites; approval never overrides failing/missing tests) and `research` policy (source-root deduplication; citations never inflate independent support; single counterexample blocks approval; evidence amendment invalidates downstream basis even when claim text SHA-256 is unchanged). |
 | **Scoped Cross-Branch Adoption** | Parallel tasks can explicitly `adopt` a verified finding for a stated `purpose` via a stable `(task, finding, purpose)` link without merging entire histories or inheriting revoked approvals. |
 | **Bi-Horizon Replay (`at` / `known`)** | `at == known` reproduces exact historical knowledge. `known > at` retroactively applies later withdrawals, amendments, or source retirements without leaking future positive artifacts backward. |
+| **Zero-LLM Hierarchical Retrieval (`xMemory`)** | Decouples events into segments and typed components with `#seq` Maker's Marks, maintains Fano-bounded groups (`n_max=12`), detaches superseded/revoked entries, and runs two-stage diversity + uncertainty-gated search via pluggable `Embedder` and `UncertaintyEstimator` traits ([docs/xmemory-integration.md](docs/xmemory-integration.md)). |
 | **Human Causal Trace** | `axiomem trace <db>` renders a concise event timeline with state-transition impacts and a per-task Maker's Mark provenance tree — built for fast root-cause debugging rather than raw log dumping. |
 
 ---
 
 ## Benchmarks & Regression Tracking
 
-Axiomem ships a stable, SHA-256-pinned benchmark suite ([benchmarks/README.md](benchmarks/README.md)) covering **17 datasets across 5 tracks** (DCMI Terms, W3C PROV-O, CWLProv/RO-Crate, GLAM Workbench, PyCOMPSs, Galaxy, Snakemake, Nextflow, CSIRO dirty RDF, CPython `#132888` 3-slice timeline, 12 multi-agent memory scenarios, and exhaustive `65,536` DAG + `1,940` domain checks):
+Axiomem ships a stable, SHA-256-pinned benchmark suite ([benchmarks/README.md](benchmarks/README.md)) covering **18 datasets across 6 tracks** (DCMI Terms, W3C PROV-O, CWLProv/RO-Crate, GLAM Workbench, PyCOMPSs, Galaxy, Snakemake, Nextflow, CSIRO dirty RDF, CPython `#132888` 3-slice timeline, 12 multi-agent memory scenarios, exhaustive `65,536` DAG + `1,940` domain checks, and the 60-event `correlated-collab-stream-v1` retrieval track):
 
 ```bash
 python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-Every run executes in under **1 second** (release build), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all 35 metrics against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`). See [benchmarks/PUBLIC_COMPARISON.md](benchmarks/PUBLIC_COMPARISON.md) for the v0.1.1 `MemoryAgentBench` and 4-arm multi-agent handoff comparison.
+Every run executes in under **1 second** (release build), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all 39 metrics against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`). See [benchmarks/PUBLIC_COMPARISON.md](benchmarks/PUBLIC_COMPARISON.md) for the v0.2.0 `MemoryAgentBench`, correlated-stream `xMemory`, and 4-arm multi-agent handoff comparison.
 
 *(These checks validate Axiomem's rules, adapters, storage, and handoff contracts; they do not claim official `AutoOntologyBench` or LLM-prompting leaderboard scores.)*
 
@@ -107,6 +109,9 @@ cargo build --release
 
 # Human-friendly causal timeline + Maker's Mark lineage tree (read-only, no actor required)
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
+
+# Zero-LLM xMemory hierarchical search (excludes superseded/voided records as active truth)
+./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --compact
 ```
 
 ### 3. Connect Any Python Agent
@@ -150,12 +155,12 @@ The MCP server exposes 4 category-enforced tools: `axiomem_query`, `axiomem_inse
 
 ## Scope & Security Boundaries
 
-Axiomem v0.1.1 is intentionally focused as a **local-first, single-team SQLite substrate**:
+Axiomem v0.2.0 is intentionally focused as a **local-first, single-team SQLite substrate**:
 
 - **Host-bound identity**: Actor identity is assigned by the trusted host via CLI arguments, SDK session creation, or MCP startup flags — never inside event payloads.
 - **Shared team visibility**: All members of a single SQLite store can read all records inside that file. Do not store secrets, credentials, or cross-tenant confidential data in the same database.
 - **Hash chain ≠ external PKI**: The SHA-256 chain detects accidental corruption and casual edits, and SQLite triggers block `UPDATE`/`DELETE`, but someone with full filesystem control over the DB file can rewrite the entire file from genesis unless anchored externally.
-- **Non-goals in v0.1.1**: Distributed multi-master sync, member-level encryption, vector/embedding search, or executing external side effects (deployments, emails, payments).
+- **Non-goals in v0.2.0**: Distributed multi-master sync, member-level encryption, built-in cloud/neural embedding backends (v0.2.0 ships local zero-LLM TF-IDF + coverage uncertainty with pluggable traits), or executing external side effects (deployments, emails, payments).
 
 See [SECURITY.md](SECURITY.md) and [docs/architecture.md](docs/architecture.md) for details.
 

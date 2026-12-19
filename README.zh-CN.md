@@ -45,12 +45,13 @@ flowchart TD
 | `ontologies/` | 声明式 JSON 本体规则（`work.ontology.json`、`evidence.ontology.json`）。 |
 | `crates/axiomem-ontology` | 纯 Rust 类型化分层 Datalog 推理器与确定性 Proof DAG 解释器（`explain`）。 |
 | `crates/axiomem-core` | 本地 SQLite 只追加存储（内置 bundled SQLite）、SHA-256 哈希链、双关系图投影、领域证据保证、跨任务有范围采纳与因果 `trace` 引擎。 |
-| `crates/axiomem-sdk` | 易用的 Rust Agent SDK（`Insert` / `Update` / `Amend` / `Query`）及通用 LLM 工具 Schema 与分发器。 |
-| `crates/axiomem-bench` | 原生 Rust 5 赛道基准评测与基线回归追踪引擎（`ontology`、`provenance`、`dirty_rdf`、`handoff`、`invariants`）。 |
-| `crates/axiomem-cli` | `axiomem` 命令行工具（`init`、`insert`、`update`、`amend`、`write`、`query`、`trace`、`verify`、`demo`、`bench` 及内置 stdio `mcp` 服务）。 |
-| `benchmarks/` | 17 份固定版本 SHA-256 校验的开源/公开测试集、[baseline.json](benchmarks/baseline.json)、许可声明与中英文说明。 |
+| `crates/axiomem-retrieval` | 零 LLM 的 `xMemory` 适配分层记忆内核：Fano 有界分组（`n_max=12`）、过期剥离、Stage I/II 自适应检索及可插拔 `Embedder` / `UncertaintyEstimator` Trait。 |
+| `crates/axiomem-sdk` | 易用的 Rust Agent SDK（`Insert` / `Update` / `Amend` / `Query` + `search`）及通用 LLM 工具 Schema 与分发器。 |
+| `crates/axiomem-bench` | 原生 Rust 6 赛道基准评测与基线回归追踪引擎（`ontology`、`provenance`、`dirty_rdf`、`handoff`、`invariants`、`retrieval`）。 |
+| `crates/axiomem-cli` | `axiomem` 命令行工具（`init`、`insert`、`update`、`amend`、`write`、`query`、`search`、`trace`、`verify`、`demo`、`bench` 及内置 stdio `mcp` 服务）。 |
+| `benchmarks/` | 18 份固定版本 SHA-256 校验的开源/公开及检索测试集、[baseline.json](benchmarks/baseline.json)、许可声明与中英文说明。 |
 | `sdks/python` | 零第三方依赖的 Python 3.9+ Agent SDK，内置 OpenAI / Anthropic 工具定义与 `ToolDispatcher`。 |
-| `docs/` | 英文架构参考（[architecture.md](docs/architecture.md)）与中文使用指南（[guide.zh-CN.md](docs/guide.zh-CN.md)）。 |
+| `docs/` | 英文架构参考（[architecture.md](docs/architecture.md)）、`xMemory` 集成文档（[xmemory-integration.md](docs/xmemory-integration.md)）及中文文档（[guide.zh-CN.md](docs/guide.zh-CN.md)、[xmemory-integration.zh-CN.md](docs/xmemory-integration.zh-CN.md)）。 |
 | `examples/` | 可直接复用的团队/政策配置模板与多模型交接示例脚本。 |
 
 ---
@@ -66,20 +67,21 @@ flowchart TD
 | **领域证据保证政策** | 内置 **研发发布（`release`）** 政策（必测套件绑定产物摘要，签字不能替代测试）与 **研究核查（`research`）** 政策（原始来源组去重、转述不增加独立支持、单个反例即可阻塞、底层证据更正后即使结论正文 SHA-256 不变也会令下游触发 `RECHECK`）。 |
 | **跨分支有范围采纳（`adopt`）** | 并行任务可基于稳定链接 `(task, finding, purpose)` 有范围地采纳已验证发现，而不会合并整条历史或错误继承已被撤回的批准。 |
 | **双视界回看（`at` / `known`）** | `at == known` 精确还原当时认知；`known > at` 仅把后来的撤回、更正与来源停用追溯作用于旧快照，绝不将未来的新成果偷渡回过去。 |
+| **零 LLM 分层自适应检索（`xMemory`）** | 先将事件解耦为带 `#seq` 工匠铭印的片段与类型化组件，再维护 Fano 有界分组（`n_max=12`）、剥离已取代/已撤回记录，并通过可插拔 `Embedder` 与 `UncertaintyEstimator` Trait 执行两阶段多样性与不确定度门控检索（[docs/xmemory-integration.zh-CN.md](docs/xmemory-integration.zh-CN.md)）。 |
 | **面向人类的 Trace 脉络查询** | `axiomem trace <db>` 直接输出类似 trace 日志的因果时间线（含状态跳变影响）与“物勒工名”血缘树，方便人类在出问题时迅速溯源定位。 |
 
 ---
 
 ## 基准评测与回归追踪
 
-仓库内置固定版本的开源测试集（详情见 [benchmarks/README.zh-CN.md](benchmarks/README.zh-CN.md)），覆盖 **5 大赛道、17 份 SHA-256 校验数据文件**（DCMI Terms、W3C PROV-O、CWLProv/RO-Crate、GLAM Workbench、PyCOMPSs、Galaxy、Snakemake、Nextflow、CSIRO 脏 RDF、CPython `#132888` 跨月三切片、12 项多 Agent 记忆场景，以及 `65,536` DAG + `1,940` 领域穷举快照）：
+仓库内置固定版本的开源测试集（详情见 [benchmarks/README.zh-CN.md](benchmarks/README.zh-CN.md)），覆盖 **6 大赛道、18 份 SHA-256 校验数据文件**（DCMI Terms、W3C PROV-O、CWLProv/RO-Crate、GLAM Workbench、PyCOMPSs、Galaxy、Snakemake、Nextflow、CSIRO 脏 RDF、CPython `#132888` 跨月三切片、12 项多 Agent 记忆场景、`65,536` DAG + `1,940` 领域穷举快照，以及 `60` 事件高相关协作流 `correlated-collab-stream-v1`）：
 
 ```bash
 python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-每次全量评测（release 构建）耗时**不足 1 秒**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 35 个指标，精确标出提升（`▲`）或退步（`▼`）所在。公开基准与 4 臂交接对比见 [benchmarks/PUBLIC_COMPARISON.zh-CN.md](benchmarks/PUBLIC_COMPARISON.zh-CN.md)。
+每次全量评测（release 构建）耗时**不足 1 秒**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 39 个指标，精确标出提升（`▲`）或退步（`▼`）。公开基准、`xMemory` 分层检索与 4 臂交接对比见 [benchmarks/PUBLIC_COMPARISON.zh-CN.md](benchmarks/PUBLIC_COMPARISON.zh-CN.md)。
 
 *（上述评测验证 Axiomem 规则、适配器、存储与交接契约，不代表 `AutoOntologyBench` 官方榜单或真实大模型提示词对比成绩。）*
 
@@ -107,6 +109,9 @@ cargo build --release
 
 # 人类只读因果 Trace 查询（无需指定 actor）
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
+
+# 零 LLM xMemory 分层检索（自动排除已取代/撤回记录）
+./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --compact
 ```
 
 ### 3. 通过 Python SDK 接入任意 Agent
@@ -150,12 +155,12 @@ dispatcher = ToolDispatcher(client.session("agent_a"))
 
 ## 安全边界与当前非目标
 
-Axiomem v0.1.1 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
+Axiomem v0.2.0 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
 
 - **宿主绑定身份**：`actor` 只能由可信宿主在 CLI、SDK 或 MCP 启动参数中绑定，载荷中不允许覆盖身份。
 - **单库团队可读**：同一个 `.sqlite` 文件内的所有成员均可读取共享事实；请勿写入密钥、隐私凭据或跨租户隔离数据。
 - **哈希链不是外部 PKI**：SHA-256 哈希链与触发器能防范误操作和常规篡改，但如果攻击者拥有整个数据库文件的完整写权限，仍可从创世状态重写文件。
-- **暂未纳入 v0.1.1**：分布式多机同步、成员级加密隔离、向量相似度检索、或直接执行外部副作用（部署、发消息、付款）。
+- **暂未纳入 v0.2.0**：分布式多机同步、成员级加密隔离、内置云端/神经向量模型（v0.2.0 默认提供本地零 LLM TF-IDF 与词法覆盖率不确定度，并预留可插拔 Trait）、或直接执行外部副作用（部署、发消息、付款）。
 
 更多细节请参阅 [中文使用指南](docs/guide.zh-CN.md)、[架构文档](docs/architecture.md) 和 [SECURITY.md](SECURITY.md)。
 

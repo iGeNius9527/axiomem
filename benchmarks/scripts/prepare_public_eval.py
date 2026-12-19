@@ -247,7 +247,7 @@ def extract_facts(context: str) -> tuple:
         sentences.append(ln)
 
     facts = []
-    unmatched = 0
+    unmatched_lines = []
     for idx, sent in enumerate(sentences, start=1):
         clean = re.sub(r"^\d+\.\s*", "", sent).strip()
         matched = False
@@ -258,8 +258,8 @@ def extract_facts(context: str) -> tuple:
                 matched = True
                 break
         if not matched:
-            unmatched += 1
-    return sentences, facts, unmatched
+            unmatched_lines.append([idx, clean])
+    return sentences, facts, len(unmatched_lines), unmatched_lines
 
 
 def tokenize(text: str) -> list:
@@ -325,6 +325,16 @@ def has_stale_conflict(facts: list, active_keys: dict) -> bool:
     return False
 
 
+def has_stale_in_lines(lines: list, superseded_pairs: list) -> bool:
+    """True iff any fallback line mentions both subject and an overridden old object."""
+    for ln in lines:
+        low = ln.lower()
+        for subj, old_obj in superseded_pairs:
+            if subj in low and old_obj in low:
+                return True
+    return False
+
+
 def build_mab_bundle(rows: list) -> dict:
     # Check duplicate contexts across sh/mh inside the same tier so Datalog runs once per unique context.
     ctx_results = {}
@@ -346,20 +356,44 @@ def build_mab_bundle(rows: list) -> dict:
         assert len(questions) == len(answers_all), f"Q/A length mismatch in {tier}/{hop}"
 
         if ctx_key not in ctx_results:
-            sentences, facts, unmatched = extract_facts(ctx)
+            sentences, facts, unmatched, unmatched_lines = extract_facts(ctx)
             bm25 = BM25Index(sentences)
             # Compute latest active (seq, obj) for contamination analysis
             active_keys = {}
             for seq, rel, subj, obj in facts:
                 if (rel, subj) not in active_keys or seq >= active_keys[(rel, subj)][0]:
                     active_keys[(rel, subj)] = (seq, obj)
-            ctx_results[ctx_key] = (sentences, facts, unmatched, bm25, active_keys)
+            superseded_pairs = [
+                (subj.lower(), obj.lower())
+                for seq, rel, subj, obj in facts
+                if seq < active_keys[(rel, subj)][0]
+                and obj.lower() != active_keys[(rel, subj)][1].lower()
+                and len(subj) >= 3
+                and len(obj) >= 3
+            ]
+            ctx_results[ctx_key] = (
+                sentences,
+                facts,
+                unmatched,
+                unmatched_lines,
+                bm25,
+                active_keys,
+                superseded_pairs,
+            )
             print(
                 f"[mab] Parsed {tier}/{hop} ({source}): chars={len(ctx)}, "
                 f"sentences={len(sentences)}, facts={len(facts)}, unmatched={unmatched}"
             )
         else:
-            sentences, facts, unmatched, bm25, active_keys = ctx_results[ctx_key]
+            (
+                sentences,
+                facts,
+                unmatched,
+                unmatched_lines,
+                bm25,
+                active_keys,
+                superseded_pairs,
+            ) = ctx_results[ctx_key]
 
         parse_stats[f"{tier}_{hop}"] = {
             "source": source,
@@ -375,7 +409,10 @@ def build_mab_bundle(rows: list) -> dict:
             for i, q in enumerate(questions)
         ]
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-            json.dump({"facts": facts, "queries": queries}, tf)
+            json.dump(
+                {"facts": facts, "queries": queries, "unmatched_lines": unmatched_lines},
+                tf,
+            )
             req_path = tf.name
         try:
             proc = subprocess.run(
@@ -397,6 +434,8 @@ def build_mab_bundle(rows: list) -> dict:
         append_stale = 0
         axiomem_stale = 0
         seed_hit = 0
+        fallback_queries = 0
+        fallback_lines_total = 0
 
         # Build sentence->fact map to measure BM25 stale conflict contamination
         sent_to_fact = {f[0]: f for f in facts}
@@ -410,8 +449,15 @@ def build_mab_bundle(rows: list) -> dict:
             t15_text = "\n".join(sentences[j] for j in top15_idx)
             app_facts = res["append_only_facts"]
             act_facts = res["active_facts"]
+            fb_lines = res.get("fallback_lines") or []
+            if fb_lines:
+                fallback_queries += 1
+                fallback_lines_total += len(fb_lines)
             app_text = format_facts(app_facts)
             act_text = format_facts(act_facts)
+            if fb_lines:
+                fb_block = "\n".join(fb_lines)
+                act_text = f"{act_text}\n{fb_block}" if act_text else fb_block
 
             if res["seeds"]:
                 seed_hit += 1
@@ -432,7 +478,9 @@ def build_mab_bundle(rows: list) -> dict:
                 bm25_15_stale += 1
             if has_stale_conflict(app_facts, active_keys):
                 append_stale += 1
-            if has_stale_conflict(act_facts, active_keys):
+            if has_stale_conflict(act_facts, active_keys) or has_stale_in_lines(
+                fb_lines, superseded_pairs
+            ):
                 axiomem_stale += 1
 
             if tier == "262k" and i < 20:
@@ -473,11 +521,13 @@ def build_mab_bundle(rows: list) -> dict:
             "bm25_top15_stale_contaminated": bm25_15_stale,
             "append_only_kg_stale_contaminated": append_stale,
             "axiomem_active_stale_contaminated": axiomem_stale,
+            "fallback_queries_triggered": fallback_queries,
+            "fallback_lines_added": fallback_lines_total,
         }
         print(
             f"  -> {tier}_{hop}: BM25@5={bm25_5_hit}/{n} BM25@15={bm25_15_hit}/{n} "
             f"AppendKG={append_hit}/{n} (stale={append_stale}) "
-            f"Axiomem={axiomem_hit}/{n} (stale={axiomem_stale}) "
+            f"Axiomem={axiomem_hit}/{n} (stale={axiomem_stale}, fb_q={fallback_queries}) "
             f"reasoner={fg['reasoner_ms']}ms"
         )
 
@@ -1037,6 +1087,42 @@ def build_handoff_cases() -> list:
     return cases
 
 
+def build_correlated_stream_bundle() -> dict:
+    """Run Rust `axiomem-bench --example eval_correlated_stream` for exact 3-arm+ablation metrics."""
+    datasets_dir = REPO_ROOT / "benchmarks" / "datasets"
+    example_bin = REPO_ROOT / "target" / "release" / "examples" / "eval_correlated_stream"
+    if example_bin.is_file():
+        cmd = [str(example_bin), str(datasets_dir)]
+    else:
+        cmd = [
+            "cargo",
+            "run",
+            "--quiet",
+            "--release",
+            "-p",
+            "axiomem-bench",
+            "--example",
+            "eval_correlated_stream",
+            "--",
+            str(datasets_dir),
+        ]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(REPO_ROOT),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    report = json.loads(proc.stdout)
+    print(
+        f"[stream] Evaluated {report['benchmark_id']}: "
+        f"{len(report['queries'])} queries, budget={report['token_budget']}, "
+        f"revisable_groups={report['revisable_stats']['num_groups']}, "
+        f"max_group_len={report['revisable_stats']['max_group_len']}"
+    )
+    return report
+
+
 def main() -> int:
     if not AXIOMEM_BIN.is_file():
         print(f"ERROR: missing release binary {AXIOMEM_BIN}", file=sys.stderr)
@@ -1045,19 +1131,22 @@ def main() -> int:
     rows = fetch_mab_rows()
     mab = build_mab_bundle(rows)
     handoff = build_handoff_cases()
+    correlated_stream = build_correlated_stream_bundle()
 
     bundle = {
-        "schema_version": 1,
-        "axiomem_version": "0.1.1",
+        "schema_version": 2,
+        "axiomem_version": "0.2.0",
         "mab": mab,
         "handoff_cases": handoff,
+        "correlated_stream": correlated_stream,
     }
     BUNDLE_OUT.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"[done] Wrote evaluation bundle to {BUNDLE_OUT}")
     print(
         f"[summary] MAB deterministic tiers={len(mab['deterministic'])}, "
         f"MAB 262k live QA items={len(mab['qa_262k_items'])}, "
-        f"handoff cases={len(handoff)}"
+        f"handoff cases={len(handoff)}, "
+        f"correlated stream queries={len(correlated_stream['queries'])}"
     )
     return 0
 

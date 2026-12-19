@@ -171,7 +171,17 @@ class AgentSession:
         after: int = 0,
         limit: int = 30,
         brief: bool = False,
+        budget: Optional[int] = None,
     ) -> Dict[str, Any]:
+        if kind == "search":
+            if target is None:
+                raise AxiomemError("missing search query in 'target' for kind='search'")
+            return self.search(
+                target,
+                budget=250 if budget is None else int(budget),
+                at=at,
+                known=known,
+            )
         if kind == "trace":
             report = self._client.trace(task=target, at=at, known=known, format="json")
             return {
@@ -198,6 +208,30 @@ class AgentSession:
 
     def board(self) -> Dict[str, Any]:
         return self.query("board")
+
+    def search(
+        self,
+        query: str,
+        *,
+        budget: int = 250,
+        at: Optional[int] = None,
+        known: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Runs zero-LLM two-stage hierarchical memory retrieval (xMemory)."""
+        args = [
+            "search",
+            str(self._client.db_path),
+            self.actor,
+            query,
+            "--budget",
+            str(int(budget)),
+        ]
+        if at is not None:
+            args.extend(["--at", str(at)])
+        if known is not None:
+            args.extend(["--known", str(known)])
+        args.append("--compact")
+        return _run_cli(self._client.binary, args)
 
     def resume(
         self,

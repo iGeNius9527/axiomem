@@ -11,14 +11,37 @@ fn full_benchmark_suite_passes_all_hard_gates_and_pinpoints_regressions() {
     let dir = datasets_dir();
     let report = run_all_benchmarks(&dir).unwrap();
 
-    assert_eq!(report.datasets_verified, 17);
-    assert_eq!(report.datasets_total, 17);
+    assert_eq!(report.datasets_verified, 18);
+    assert_eq!(report.datasets_total, 18);
     assert!(
         report.safety_gates.all_zero(),
         "expected all safety gates to be zero: {:?}",
         report.safety_gates
     );
-    assert!((report.overall_quality_score - 1.0).abs() < 1e-6);
+    assert_eq!(report.metrics.len(), 39);
+    // All 35 v0.1.1 metrics plus 3/4 Track 6 metrics hold 1.0; zero-LLM lexical
+    // CoverageUncertaintyEstimator honestly scores 34/35 on multi_fact_recall (q08).
+    for m in &report.metrics {
+        if m.id == "retrieval.xmemory_hierarchy.multi_fact_recall" {
+            assert!(
+                m.score >= 0.97,
+                "unexpectedly low multi_fact_recall: {} ({}/{})",
+                m.score,
+                m.passed,
+                m.total
+            );
+        } else {
+            assert!(
+                (m.score - 1.0).abs() < 1e-6,
+                "expected metric {} to be 1.0, got {} ({}/{})",
+                m.id,
+                m.score,
+                m.passed,
+                m.total
+            );
+        }
+    }
+    assert!(report.overall_quality_score >= 0.999);
 
     // Self-comparison shows 0 regressions, 0 improvements
     let self_diff = compare_with_baseline(&report, &report);

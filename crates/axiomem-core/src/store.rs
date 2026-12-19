@@ -321,6 +321,36 @@ impl TeamStore {
         }
     }
 
+    /// Projects the materialized [`World`] at logical horizon `(at, known)` inside
+    /// a read-only transaction, returning `(head, at, known, world)`.
+    pub fn project_world(
+        &self,
+        at: Option<usize>,
+        known: Option<usize>,
+    ) -> Result<(usize, usize, usize, World), AxiomemError> {
+        self.conn.execute_batch("BEGIN;")?;
+        let res = (|| -> Result<(usize, usize, usize, World), AxiomemError> {
+            let (events, _head_hash) = replay_events(&self.conn, &self.config)?;
+            let head = events.len();
+            let k = known.unwrap_or(head);
+            let t = at.unwrap_or(k);
+            require(
+                t <= k && k <= head,
+                format!("require 0 <= at ({t}) <= known ({k}) <= head ({head})"),
+            )?;
+            let world = World::build(
+                self.config.title.clone(),
+                self.config.roster.clone(),
+                &events[..t],
+                &events[t..k],
+                self.config.policies.as_ref(),
+            )?;
+            Ok((head, t, k, world))
+        })();
+        let _ = self.conn.execute_batch("ROLLBACK;");
+        res
+    }
+
     /// Reads a projected view (`contract`, `board`, `resume`, `resume_brief`, `record`, `history`, `trace`).
     pub fn read(
         &self,

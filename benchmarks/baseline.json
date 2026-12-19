@@ -59,11 +59,41 @@
       "id": "dag_local_vs_lineage",
       "note": "Prevents 7,383 false accepts caused by ignoring broken upstream dependencies",
       "unit": "accuracy"
+    },
+    {
+      "axiomem_label": "xmemory_revisable_recall",
+      "axiomem_value": 0.972222,
+      "baseline_label": "flat_topk_active_recall",
+      "baseline_value": 1.0,
+      "dataset": "correlated_collab_stream",
+      "id": "retrieval_flat_vs_decoupled_f1",
+      "note": "Mean required-evidence-unit recall across 12 queries at budget=600 (flat unfiltered leaked stale terms on 4/12 queries)",
+      "unit": "evidence_recall"
+    },
+    {
+      "axiomem_label": "xmemory_revisable_obj",
+      "axiomem_value": 1.286828,
+      "baseline_label": "xmemory_static_obj",
+      "baseline_value": 0.936225,
+      "dataset": "correlated_collab_stream",
+      "id": "retrieval_static_vs_revisable_f1",
+      "note": "Eq.(1) hierarchy score (static max_group=12, recall=0.9722 vs revisable max_group=12, recall=0.9722)",
+      "unit": "eq1_objective"
+    },
+    {
+      "axiomem_label": "xmemory_revisable_est_tokens",
+      "axiomem_value": 573.666667,
+      "baseline_label": "flat_topk_active_est_tokens",
+      "baseline_value": 115.333333,
+      "dataset": "correlated_collab_stream",
+      "id": "retrieval_coverage_token_cost",
+      "note": "Mean est. tokens (chars/4) required across budget sweep to achieve full evidence-unit coverage (capped at 2000 when unreachable)",
+      "unit": "tokens"
     }
   ],
-  "axiomem_version": "0.1.1",
-  "datasets_total": 17,
-  "datasets_verified": 17,
+  "axiomem_version": "0.2.0",
+  "datasets_total": 18,
+  "datasets_verified": 18,
   "metrics": [
     {
       "dataset": "dcmi_terms",
@@ -379,16 +409,53 @@
       "score": 1.0,
       "total": 968,
       "track": "invariants"
+    },
+    {
+      "dataset": "correlated_collab_stream",
+      "id": "retrieval.xmemory_hierarchy.fano_bound_compliance",
+      "note": "max_group_len=12 <= 12, groups=5 (static=35), cache_sharding_active=17",
+      "passed": 5,
+      "score": 1.0,
+      "total": 5,
+      "track": "retrieval"
+    },
+    {
+      "dataset": "correlated_collab_stream",
+      "id": "retrieval.xmemory_hierarchy.revisable_reassignment",
+      "note": "dynamic_reassignments=55/60 (ratio=0.9167), detached_superseded=7/7",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "retrieval"
+    },
+    {
+      "dataset": "correlated_collab_stream",
+      "id": "retrieval.xmemory_hierarchy.multi_fact_recall",
+      "note": "units=34/35, stage2_expanded=4/4, budget=600",
+      "passed": 34,
+      "score": 0.971429,
+      "total": 35,
+      "track": "retrieval"
+    },
+    {
+      "dataset": "correlated_collab_stream",
+      "id": "retrieval.xmemory_hierarchy.superseded_isolation",
+      "note": "xmemory_leaks=0, flat_unfiltered_leaked_queries=4/12",
+      "passed": 12,
+      "score": 1.0,
+      "total": 12,
+      "track": "retrieval"
     }
   ],
-  "overall_quality_score": 1.0,
+  "overall_quality_score": 0.999267,
   "perf": {
     "dirty_rdf_track_ms": 2,
-    "handoff_track_ms": 198,
-    "invariants_track_ms": 591,
-    "ontology_track_ms": 41,
-    "provenance_track_ms": 11,
-    "total_ms": 847
+    "handoff_track_ms": 184,
+    "invariants_track_ms": 607,
+    "ontology_track_ms": 45,
+    "provenance_track_ms": 12,
+    "retrieval_track_ms": 85,
+    "total_ms": 938
   },
   "safety_gates": {
     "ambiguous_statements_admitted": 0,

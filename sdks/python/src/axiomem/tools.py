@@ -11,20 +11,28 @@ _RAW_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "axiomem_query",
         "description": (
-            "Read ontological memory state from the local Axiomem store. Always start with "
-            "kind='board' or kind='contract', then inspect a specific task with kind='resume'."
+            "Read ontological memory state from the local Axiomem store. Start with "
+            "kind='board' or kind='contract', use kind='search' for token-budgeted hierarchical "
+            "retrieval across active records, and inspect a specific task with kind='resume' (brief=true)."
         ),
         "schema": {
             "type": "object",
             "properties": {
                 "kind": {
                     "type": "string",
-                    "enum": ["contract", "board", "resume", "resume_brief", "record", "history", "trace"],
+                    "enum": ["contract", "board", "resume", "resume_brief", "record", "history", "trace", "search"],
                 },
                 "target": {"type": "string"},
                 "brief": {
                     "type": "boolean",
                     "description": "When true with kind='resume', returns the compact causal projection (~10x fewer tokens).",
+                },
+                "budget": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8000,
+                    "default": 250,
+                    "description": "Token budget for kind='search' adaptive Stage II expansion.",
                 },
                 "at": {"type": "integer", "minimum": 0},
                 "known": {"type": "integer", "minimum": 0},
@@ -148,6 +156,7 @@ class ToolDispatcher:
             raise AxiomemError("tool arguments must decode to a JSON object")
 
         if tool_name == "axiomem_query":
+            raw_budget = args.get("budget")
             return self.session.query(
                 kind=args["kind"],
                 target=args.get("target"),
@@ -156,6 +165,7 @@ class ToolDispatcher:
                 after=int(args.get("after", 0)),
                 limit=int(args.get("limit", 30)),
                 brief=bool(args.get("brief", False)),
+                budget=None if raw_budget is None else int(raw_budget),
             )
 
         if tool_name == "axiomem_insert":

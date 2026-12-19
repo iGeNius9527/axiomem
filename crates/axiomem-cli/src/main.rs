@@ -92,6 +92,25 @@ enum Commands {
         /// Return the compact causal projection when querying `resume` (~10x fewer tokens).
         #[arg(long)]
         brief: bool,
+        /// Token budget for adaptive Stage II expansion when querying `search` (1..=8000).
+        #[arg(long, default_value_t = 250)]
+        budget: usize,
+        /// Serialize JSON output on a single line without pretty-printing whitespace.
+        #[arg(long)]
+        compact: bool,
+    },
+    /// Search active memory using zero-LLM two-stage hierarchical retrieval (xMemory).
+    Search {
+        db: PathBuf,
+        actor: String,
+        query: String,
+        /// Token budget for adaptive Stage II expansion (1..=8000).
+        #[arg(long, default_value_t = 250)]
+        budget: usize,
+        #[arg(long)]
+        at: Option<usize>,
+        #[arg(long)]
+        known: Option<usize>,
         /// Serialize JSON output on a single line without pretty-printing whitespace.
         #[arg(long)]
         compact: bool,
@@ -171,6 +190,7 @@ enum QueryKind {
     ResumeBrief,
     Record,
     History,
+    Search,
 }
 
 impl QueryKind {
@@ -182,6 +202,7 @@ impl QueryKind {
             QueryKind::ResumeBrief => "resume_brief",
             QueryKind::Record => "record",
             QueryKind::History => "history",
+            QueryKind::Search => "search",
         }
     }
 }
@@ -359,6 +380,7 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             after,
             limit,
             brief,
+            budget,
             compact,
         } => {
             let session = AxiomemClient::new(&db)
@@ -369,10 +391,42 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             } else {
                 kind.as_str()
             };
-            let val = session
-                .query(kind_str, target.as_deref(), at, known, after, limit)
+            let val = if matches!(kind, QueryKind::Search) {
+                let q = target
+                    .as_deref()
+                    .ok_or_else(|| "missing search query target for kind='search'".to_string())?;
+                session
+                    .search(q, Some(budget), at, known)
+                    .map_err(|e| e.to_string())?
+            } else {
+                session
+                    .query(kind_str, target.as_deref(), at, known, after, limit)
+                    .map_err(|e| e.to_string())?
+            };
+            let out =
+                if brief || compact || matches!(kind, QueryKind::ResumeBrief | QueryKind::Search) {
+                    serde_json::to_string(&val).unwrap_or_else(|_| val.to_string())
+                } else {
+                    pretty(&val)
+                };
+            Ok(RunOutcome::ok(out))
+        }
+        Commands::Search {
+            db,
+            actor,
+            query,
+            budget,
+            at,
+            known,
+            compact,
+        } => {
+            let session = AxiomemClient::new(&db)
+                .session(&actor)
                 .map_err(|e| e.to_string())?;
-            let out = if brief || compact || matches!(kind, QueryKind::ResumeBrief) {
+            let val = session
+                .search(&query, Some(budget), at, known)
+                .map_err(|e| e.to_string())?;
+            let out = if compact {
                 serde_json::to_string(&val).unwrap_or_else(|_| val.to_string())
             } else {
                 pretty(&val)

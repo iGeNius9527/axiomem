@@ -6,6 +6,7 @@
 //! 3. `dirty_rdf` — CSIRO dirty RDF prefix rejection, ambiguous statement quarantine, and support-level retraction.
 //! 4. `handoff` — CPython `#132888` 3-slice timeline & 12 multi-agent memory operations.
 //! 5. `invariants` — Exhaustive 65,536 DAG judgments & 1,940 domain assurance snapshots.
+//! 6. `retrieval` — xMemory-inspired hierarchical memory, Fano-bounded grouping, and Stage II expansion.
 
 pub mod fact_graph;
 pub mod manifest;
@@ -14,6 +15,7 @@ pub mod track_handoff;
 pub mod track_invariants;
 pub mod track_ontology;
 pub mod track_provenance;
+pub mod track_retrieval;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -149,6 +151,8 @@ pub struct PerfMetrics {
     pub dirty_rdf_track_ms: u64,
     pub handoff_track_ms: u64,
     pub invariants_track_ms: u64,
+    #[serde(default)]
+    pub retrieval_track_ms: u64,
     pub total_ms: u64,
 }
 
@@ -209,7 +213,7 @@ pub struct TrackOutput {
     pub ablations: Vec<AblationComparison>,
 }
 
-/// Executes all 5 benchmark tracks against `datasets_dir`.
+/// Executes all 6 benchmark tracks against `datasets_dir`.
 pub fn run_all_benchmarks(datasets_dir: &Path) -> Result<BenchmarkReport, BenchError> {
     let total_start = Instant::now();
     let mv = manifest::verify_manifest(datasets_dir)?;
@@ -256,6 +260,13 @@ pub fn run_all_benchmarks(datasets_dir: &Path) -> Result<BenchmarkReport, BenchE
     gates.merge(&inv.gates);
     metrics.extend(inv.metrics);
     ablations.extend(inv.ablations);
+
+    let t = Instant::now();
+    let ret = track_retrieval::run(datasets_dir)?;
+    perf.retrieval_track_ms = t.elapsed().as_millis() as u64;
+    gates.merge(&ret.gates);
+    metrics.extend(ret.metrics);
+    ablations.extend(ret.ablations);
 
     perf.total_ms = total_start.elapsed().as_millis() as u64;
 
@@ -389,7 +400,7 @@ pub fn render_report(report: &BenchmarkReport, diff: Option<&ComparisonReport>) 
         "Axiomem (矩刻) Benchmark Scorecard — {}\n\
          ════════════════════════════════════════════════════════════════════════════\n\
          Version  : v{} | Datasets Verified: {}/{} | Overall Quality: {:.4}\n\
-         Perf     : ontology={}ms  provenance={}ms  dirty_rdf={}ms  handoff={}ms  invariants={}ms  total={}ms\n\n\
+         Perf     : ontology={}ms  provenance={}ms  dirty_rdf={}ms  handoff={}ms  invariants={}ms  retrieval={}ms  total={}ms\n\n\
          [Tier 1 · Hard Safety Gates: {} (all must be 0)]\n\
            dataset_sha256_mismatches             : {}\n\
            false_accepts                         : {}\n\
@@ -407,6 +418,7 @@ pub fn render_report(report: &BenchmarkReport, diff: Option<&ComparisonReport>) 
         report.perf.dirty_rdf_track_ms,
         report.perf.handoff_track_ms,
         report.perf.invariants_track_ms,
+        report.perf.retrieval_track_ms,
         report.perf.total_ms,
         gate_status,
         g.dataset_sha256_mismatches,

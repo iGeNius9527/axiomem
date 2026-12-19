@@ -10,6 +10,7 @@ description = "Ergonomic Rust Agent Memory SDK and universal LLM tool schemas/di
 [dependencies]
 axiomem-ontology.workspace = true
 axiomem-core.workspace = true
+axiomem-retrieval.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

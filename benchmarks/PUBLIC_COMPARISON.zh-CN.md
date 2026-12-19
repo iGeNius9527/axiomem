@@ -1,31 +1,31 @@
-# Axiomem（矩刻）v0.1.1 与公开记忆 / 本体基准横向对比报告
+# Axiomem（矩刻）v0.2.0 与公开记忆 / 本体基准横向对比报告
 
-[English](PUBLIC_COMPARISON.md) | [简体中文](PUBLIC_COMPARISON.zh-CN.md) | [基准套件说明](README.zh-CN.md) | [v0.1.1 JSON](results/public_comparison_v0.1.1.json) | [v0.1.0 JSON](results/public_comparison_v0.1.0.json)
+[English](PUBLIC_COMPARISON.md) | [简体中文](PUBLIC_COMPARISON.zh-CN.md) | [基准套件说明](README.zh-CN.md) | [xMemory 架构文档](../docs/xmemory-integration.zh-CN.md) | [v0.2.0 JSON](results/public_comparison_v0.2.0.json) | [v0.1.1 JSON](results/public_comparison_v0.1.1.json) | [v0.1.0 JSON](results/public_comparison_v0.1.0.json)
 
-> **证据分层声明：** 本报告严格区分三类数据——**(A) 确定性引擎实测**、**(B) 同模型 `model="flash"` 隔离配对 Agent 实测**、**(C) 公开论文已发表成绩**（标注 arXiv 编号）。不把合成治理对照冒充为官方榜单排名，也不隐瞒样本量与解析器边界。
+> **证据分层声明：** 本报告严格区分三类数据——**(A) 确定性引擎实测**、**(B) 同模型 `model="flash"` 隔离配对 Agent 实测** *（第 5B 节为 v0.2.0 全新 `48` 次实测；第 2B、4 节沿用 v0.1.1 实测结果并明确标注，不编造新分数）*、**(C) 公开论文已发表成绩**（标注 arXiv 编号）。不把合成治理对照冒充为官方榜单排名，也不隐瞒样本量与零 LLM 词法边界。
 
 ---
 
-## 0. v0.1.0 → v0.1.1 优化前后核心指标对比
+## 0. v0.1.1 → v0.2.0 优化前后核心指标对比
 
-| 优化维度 | v0.1.0 | v0.1.1 | 实测变化 |
+| 优化维度 | v0.1.1 | v0.2.0 | 实测变化 |
 | --- | ---: | ---: | --- |
-| `axiomem-bench-v1` 指标与硬门禁 | `33/33`（`0` 违规） | **`35/35`（`0` 违规）** | 新增 `resume_brief` 决策一致与体积门禁 |
-| 15 快照 `resume` 平均负载（`axiomem-bench-v1`） | `1,687.9` token | **`107.5` token** | **`15.7×` 压缩（`-93.6%`）**，`15/15` 决策零差异 |
-| 12 例交接评测 `Axiomem` 负载 Token | `1,690`（完整版） | **`105`（精简版）** | **`16.1×` 压缩（`-93.8%`）**，联合全对率维持 **`12/12`** |
-| 12 例交接评测证据归因 F1 / 召回 | `0.4835 / 0.5861` | **`0.9077 / 1.0000`** | **`+0.4242` F1 / `+0.4139` 召回** |
-| `MAB-262K` `Axiomem Active` 上下文 Token | `210` token | **`130` token** | **`-38.1%`**（较 `Append-Only KG` `576` 小 **`4.43×`**） |
-| `MAB-262K` `Axiomem Active` 活体 QA（`n=40`, `flash`） | `29/40 (72.5%)` | **`29/40 (72.5%)`** | 保持高准确率（`SH 19/20`, `MH 10/20`），开销更低 |
+| `axiomem-bench-v1` 数据集与硬门禁 | `17/17`，`35/35`（`0` 违规） | **`18/18`，`39` 项指标（`0` 违规）** | 新增赛道 6 与 `4` 项检索指标（相对 v0.1.1 `0` 回归） |
+| `axiomem-bench-v1` 综合质量分 | `1.0000` | **`0.9993`** | `38/39` 满分；`multi_fact_recall` 为 `34/35 (0.9714)`（诚实暴露 `q08` 词法边界） |
+| `MAB-800` `Axiomem Active` 可达率 *（确定性）* | `719/800 (89.9%)` | **`721/800 (90.1%)`** | **`+2`**（`64k_sh` `96→97`、`262k_sh` `94→95`），保持 **`0/800` 过期污染**（`10` 题触发回退，`36` 行） |
+| 高相关事件流 Eq. (1) 目标值 *（静态 → 可修订）* | — | **`0.9362 → 1.2868`** | **`+0.3506`**（`35` 碎片组 → **`5` 均衡组**，`max_len=12`，动态重分配 `55/60`） |
+| 高相关事件流过期泄漏 *（扁平 RAG vs `axiomem_xmemory`）* | — | **`4/12（7 次）→ 0/12`** | **`-100%` 过期泄漏**（`7/7` 被取代记录已剥离） |
+| 高相关事件流证据召回 *（`rolling_summary` vs `xMemory`）* | — | **`18/35 (51.4%) → 34/35 (97.1%)`** | **`+45.7 pp`** 汇总（`2+` 命中密度 `6/12 → 12/12`） |
 
 ---
 
-## 1. Axiomem v0.1.1 自有与开源数据集总分（`axiomem-bench-v1`）
+## 1. Axiomem v0.2.0 自有与开源数据集总分（`axiomem-bench-v1`）
 
-- **综合质量分：** `1.0000`（`35/35` 项指标全满分；`17/17` 份数据文件 SHA-256 校验通过）
+- **综合质量分：** `0.9993`（`38/39` 项满分，`1` 项 `0.9714`；`18/18` 份数据文件 SHA-256 校验通过）
 - **Tier 1 硬安全门禁：** 全部 6 项均为 `0`（`dataset_sha256_mismatches`、`false_accepts`、`ghost_edges_after_retraction`、`ambiguous_statements_admitted`、`unauthorized_or_stale_writes_accepted`、`future_horizon_leaks`）
-- **全套耗时（macOS arm64 release）：** `809 ms`（`ontology=41ms`、`provenance=11ms`、`dirty_rdf=2ms`、`handoff=141ms`、`invariants=612ms`）
+- **全套耗时（macOS arm64 release）：** `938 ms`（`ontology=45ms`、`provenance=12ms`、`dirty_rdf=2ms`、`handoff=184ms`、`invariants=607ms`、`retrieval=85ms`）
 
-| 诊断消融对比项 | 朴素 / 旧版基线 | Axiomem v0.1.1 | 实测提升 |
+| 诊断消融对比项 | 朴素 / 旧版基线 | Axiomem v0.2.0 | 实测提升 |
 | --- | ---: | ---: | --- |
 | DCMI `subPropertyOf` 传递闭包 | `0.9878`（仅直接边 F1） | `1.0000`（`83/83`） | `+0.0122` F1 |
 | PyCOMPSs 集合角色映射 | `0.8889`（`8/10`，仅 File） | `1.0000`（`10/10`） | `+0.1111` F1（补齐 `+2` 条集合边） |
@@ -33,6 +33,9 @@
 | CSIRO `statement/174`（`[2,1,2]`） | `4.0` 条幽灵交叉边 | `0.0` 条幽灵边 | `-100%` 歧义污染 |
 | `resume` 投影体积（15 快照） | `1,687.9` token（完整版） | **`107.5` token（精简版）** | **`15.7×` 压缩（`-93.6%`）** |
 | 4 节点 DAG 局部投票 vs. 谱系推理 | `0.8873`（`58,153/65,536`） | `1.0000`（`65,536/65,536`） | `+0.1127`（拦截 `7,383` 次误放行） |
+| 检索：有效扁平 Top-k vs 解耦 `xMemory` | `1.0000`（裸行无铭印） | **`0.9722` 均值（`34/35`）** | 诚实权衡：`0` 泄漏、`q08` 触及词法边界（未过滤扁平版泄漏 `4/12`） |
+| 检索：静态 vs 可修订 Eq. (1) 目标值 | `0.9362`（`35` 组，`0%` 重分配） | **`1.2868`（`5` 组，`max=12`）** | **`+0.3506`**，`55/60 (91.7%)` 动态重分配 |
+| 检索：全覆盖 Token 成本 *（扫描上限 `2000`）* | `115.3`（无铭印裸行） | `573.7`（含 `[#seq]` 铭印 + `q08` 罚值） | 固定预算下均值 `457.2` token（含溯源头开销） |
 
 ---
 
@@ -48,15 +51,17 @@
 | `6k_mh` | 100 | 11 | 38 | 100 *(`100`)* | 96 *(`0`)* | `1 ms` |
 | `32k_sh` | 100 | 100 | 100 | 99 *(`100`)* | 97 *(`0`)* | `7 ms` |
 | `32k_mh` | 100 | 6 | 15 | 96 *(`96`)* | 83 *(`0`)* | `7 ms` |
-| `64k_sh` | 100 | 99 | 100 | 98 *(`99`)* | 96 *(`0`)* | `13 ms` |
-| `64k_mh` | 100 | 4 | 16 | 97 *(`99`)* | 88 *(`0`)* | `14 ms` |
-| `262k_sh` | 100 | 98 | 100 | 97 *(`99`)* | 94 *(`0`)* | `62 ms` |
-| `262k_mh` | 100 | 9 | 13 | 95 *(`98`)* | 65 *(`0`)* | `61 ms` |
-| **汇总** | **800** | **427 (53.4%)** | **482 (60.3%)** | **782 (97.8%) *(`791/800`)*** | **719 (89.9%) *(`0/800`)*** | `1–62 ms` |
+| `64k_sh` | 100 | 99 | 100 | 98 *(`99`)* | 97 *(`0`)* | `15 ms` |
+| `64k_mh` | 100 | 4 | 16 | 97 *(`99`)* | 88 *(`0`)* | `15 ms` |
+| `262k_sh` | 100 | 98 | 100 | 97 *(`99`)* | 95 *(`0`)* | `66 ms` |
+| `262k_mh` | 100 | 9 | 13 | 95 *(`98`)* | 65 *(`0`)* | `67 ms` |
+| **汇总** | **800** | **427 (53.4%)** | **482 (60.3%)** | **782 (97.8%) *(`791/800`)*** | **721 (90.1%) *(`0/800`)*** | `1–67 ms` |
 
-> **为什么 Append-Only KG 的子串命中更高（`782` vs `719`）？** 因为它保留了 **`791/800`（98.9%）** 被后续记录覆盖的过期矛盾事实。以 `262k_sh_08`（*“谁创立了真言宗？”*）为例，数据集 `#8531` 写 `Kūkai`、`#10514` 又覆写为 `William Waynflete`，但标准答案仍标为旧值 `Kūkai`（与 `arXiv:2610.09193v1` 报告的 `67` 条歧义/过期标签现象一致）；`262k_mh_04`（*Valmiki*）的桥接关系同样被后续写入覆写。Axiomem 严格遵守最新写入语义，实现了 **`0/800` 过期事实残留**。
+> **v0.2.0 Stage II 回退扩展：** 未匹配 35 条模板的 `MemoryAgentBench` 残余行现由 `fact_graph.rs` 以 `[unmatched-ctx]` 标签按需检索（`120` token 上限，并过滤已被覆盖的 `(subj, old_obj)` 与过期 `seq`）。共在 **`10/800`** 道弱覆盖查询上触发（附加 `36` 行），将确定性可达率从 **`719` 提升至 `721`（`+2`）**，同时保持 **`0/800` 过期事实残留**。
 
-### 2B. `262K` 前缀活体隔离 QA 实测（`n=40`，`model="flash"`，官方 `substring_exact_match`）
+> **为什么 Append-Only KG 的子串命中更高（`782` vs `721`）？** 因为它保留了 **`791/800`（98.9%）** 被后续记录覆盖的过期矛盾事实。以 `262k_sh_08`（*“谁创立了真言宗？”*）为例，数据集 `#8531` 写 `Kūkai`、`#10514` 又覆写为 `William Waynflete`，但标准答案仍标为旧值 `Kūkai`（与 `arXiv:2610.09193v1` 报告的 `67` 条歧义/过期标签现象一致）；`262k_mh_04`（*Valmiki*）的桥接关系同样被后续写入覆写。Axiomem 严格遵守最新写入语义，实现了 **`0/800` 过期事实残留**。
+
+### 2B. `262K` 前缀活体隔离 QA 实测（`n=40`，`model="flash"`，官方 `substring_exact_match`）*（沿用 v0.1.1 实测）*
 
 | 系统 / 实验臂 | 类型 | `262K` SH | `262K` MH | 合并 | `UNKNOWN` | 平均上下文 Token（估算） |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -96,7 +101,7 @@
 
 ---
 
-## 4. 对 Agent 的直接提升 — 12 例多 Agent 盲测交接实验（`48` 次隔离 `flash` 运行，v0.1.1）
+## 4. 对 Agent 的直接提升 — 12 例多 Agent 盲测交接实验（`48` 次隔离 `flash` 运行）*（沿用 v0.1.1 实测）*
 
 基于真实 SQLite `TeamStore` 构造 12 个交接/治理用例（覆盖 CPython `#132888` 三切片、同哈希 `basisChanged`、`removeA` 来源退役、引述/镜像防虚增、单反例否决、挂起 `offer` 冻结、宕机 `takeover`、提前签字缺 `v2` 测试、跨分支 `adopt` 撤回失效、CSIRO `statement/174` 脏 RDF 隔离）。四臂获得**完全一致的状态定义与治理规则**，仅改变记忆表达形式：
 
@@ -129,18 +134,57 @@
 
 ---
 
-## 5. 复现步骤
+## 5. 高相关协作事件流分层检索（`xMemory` 赛道 6，`60` 事件 × `12` 查询）
+
+### 5A. 确定性检索引擎评测（纯 Rust `axiomem-retrieval`）
+
+基于纯 Rust `axiomem-retrieval` 内核（`budget=600`、`max_backbone_components=8`、`flat_topk=8`、`max_group_size=12`）在 [correlated_collab_stream.json](datasets/retrieval/correlated_collab_stream.json)（`53` 条有效 / `7` 条被取代或退役，`cache_sharding` 含 `17` 条有效记录，`22` 条近重复检查点）上执行确定性对比。架构原理见 [docs/xmemory-integration.zh-CN.md](../docs/xmemory-integration.zh-CN.md)。
+
+| 实验臂 | 证据单元覆盖 | 全覆盖题数 | `2+` 命中密度 | 过期泄漏 *（词条次）* | 平均估算 Token | Stage II 扩展触发 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `flat_topk_rag` *（未过滤）* | `35/35 (100.0%)` | `12/12` | `12/12 (100%)` | **`4/12（7 次）`** | `313.2` | `4/4` |
+| `flat_topk_active` *（仅有效裸行）* | `35/35 (100.0%)` | `12/12` | `12/12 (100%)` | `0/12（0）` | `317.7` | `4/4` |
+| `rolling_summary` *（167 词摘要）* | `18/35 (51.4%)` | `5/12` | `6/12 (50%)` | `0/12（0）` | `314.0` | `0/4` |
+| `xmemory_static` *（禁用拆分/合并）* | `34/35 (97.1%)` | `11/12` | `12/12 (100%)` | `0/12（0）` | `412.0` | `4/4` |
+| **`axiomem_xmemory` *（拆分+合并+剥离）*** | **`34/35 (97.1%)`** | **`11/12`** | **`12/12 (100%)`** | **`0/12（0）`** | **`457.2`** | **`4/4`** |
+
+- **层次结构指标（Eq. 1–3）：** `xmemory_revisable` 形成 `5` 个均衡活跃分组（`max_group_len=12`、`avg=10.6`、`sparsity=0.9839`、`sem=0.3029`、**`objective=1.2868`**），产生 `55/60 (91.7%)` 动态重分配并剥离全部 `7/7` 条过期记录；而静态消融版停留在 `35` 个碎片组（`avg=1.51`、`sparsity=0.3840`、`objective=0.9362`）。
+- **分题型召回（`axiomem_xmemory` vs `rolling_summary`）：** `multi_hop` `10/10` vs `8/10`、`temporal` `9/9` vs `2/9`、`subtle_constraint` `8/9` vs `1/9`、`conflict_update` `7/7` vs `7/7`。
+- **零 LLM 边界说明（`q08`）：** 纯词法 `CoverageUncertaintyEstimator` 在 `q08` 上选中了 `raw #44` 而非 `e46.segment_detail`（遗漏 `sev-2`），因为 `e46.text` 已覆盖领域词（`security`、`reviewer`、`veto`、`release`、`gate`、`promotion`），其余未覆盖词为 `under`、`exact`、`condition`（`raw #44` 命中 `"exact"`，而 `e46.segment_detail` 不含这三词，故 `delta_u = 0`）。用户可通过可插拔 `UncertaintyEstimator` Trait 接入语义/熵驱动停止策略，无需改动 `axiomem-core` 或本体规则。此外 `axiomem_xmemory` 平均 `457.2` token 包含每条组件上的 `[#seq] (kind, id=..., by=..., seg=..., tags=[...])` 工匠铭印头。
+
+### 5B. 全新活体隔离 QA 实测（`12 × 4 = 48` 次 `model="flash"` 调用，`0` 错误，v0.2.0）
+
+| 实验臂 | 证据召回 *（严格子串）* | 全对题数 | 拒答（`UNKNOWN`） | 过期词条泄漏 *（次数）* | 平均上下文 Token | 平均引用 ID 数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `flat_topk_unfiltered` | `33/35 (94.3%)` | `10/12` | `0/12` | **`1/12（1）`*** | `313.2` | `2.50` |
+| `flat_topk_active` | `33/35 (94.3%)` | `10/12` | `0/12` | `0/12（0）` | `317.7` | `2.50` |
+| `rolling_summary` | **`12/35 (34.3%)`** | **`4/12`** | **`7/12`** | `0/12（0）` | `314.0` | `0.00` |
+| **`xmemory_revisable`** | **`31/35 (88.6%)`** | **`10/12`** | **`1/12`** | **`0/12（0）`** | **`457.2`** | **`3.58`** |
+
+*\*细节核查：*
+- `flat_topk_unfiltered` 中仅 `q02` 括号顺带提及 `cohort_alpha`（`"replacing retired e39 / cohort_alpha"`）：尽管 `4/12` 原始上下文被过期词条污染，`flash` 仍抵御了将旧值误判为当前真相。
+- 在 `q04` 上，**`xmemory_revisable` 命中 `3/3`（完整保留 `90-day`）**，而两支 `flat_topk_*` 均遗漏 `90-day`（`2/3`）。
+- 在 `q11` 上，3 支检索臂均回答 `"16 active shards"`（语义正确，严格子串未匹配 `"16 shards"`）。
+- 在 `q08` 上，`xmemory_revisable` 在词法 Stage II 未展开 `e46.segment_detail` 时**诚实拒答（`UNKNOWN`）**、零幻觉。
+- `xmemory_revisable` 取得了**最高的溯源引用密度（平均 `3.58` 个铭印 ID/题）**（对比 `flat_topk_*` `2.50`、`rolling_summary` `0.00`）；`rolling_summary` 则在 `q03`–`q09` 共 **7/12** 题上坍缩为 `UNKNOWN`。
+
+---
+
+## 6. 复现步骤
 
 ```bash
-# 1. 编译 release 二进制（含 `axiomem query-facts` 与 `resume --brief`）
+# 1. 编译统一 release 二进制（含 `axiomem search`、`query-facts`、`resume --brief` 与事件流评测工具）
 cargo build --release
+cargo build --release -p axiomem-bench --example eval_correlated_stream
 
-# 2. 拉取固定版本 MemoryAgentBench Conflict_Resolution（缓存至 /tmp）并构建评测包
-python3 benchmarks/scripts/prepare_public_eval.py
+# 2. 校验全部 18 份数据文件并运行全部 6 赛道（39 项指标）
+python3 -B benchmarks/scripts/sync_datasets.py --verify
+./target/release/axiomem bench --fail-on-regression
 
-# 3. 执行隔离配对 Agent 评测，结果写入 /tmp/axiomem_eval_raw_outputs_v011.json
-#    （通过你的 LLM harness 或 Antigravity run_workflow 执行）
+# 3. 拉取固定版本 MemoryAgentBench Conflict_Resolution（缓存至 /tmp）并构建 v0.2.0 评测包
+/usr/bin/python3 -B benchmarks/scripts/prepare_public_eval.py
 
-# 4. 评分并生成 benchmarks/results/public_comparison_v0.1.1.json
-python3 benchmarks/scripts/score_public_eval.py
+# 4. 评分并生成 benchmarks/results/public_comparison_v0.2.0.json
+#    （默认沿用 /tmp/axiomem_eval_raw_outputs_v011.json，也可通过 --raw 指定新活体输出）
+/usr/bin/python3 -B benchmarks/scripts/score_public_eval.py
 ```

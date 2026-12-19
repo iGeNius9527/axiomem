@@ -8,6 +8,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 use axiomem_ontology::{OntologySpec, Rules};
+use axiomem_retrieval::{
+    estimate_tokens, ComponentKind, HierarchicalMemory, MemoryComponent, RawEntry, RetrievalConfig,
+    Segment, TfIdfCharWordEmbedder,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -28,11 +32,16 @@ pub const MAX_RETURNED_FACTS: usize = 64;
 /// A single sequential assertion `[seq, rel, subj, obj]`.
 pub type FactTuple = (u64, String, String, String);
 
+/// Maximum token budget allocated to Stage II adaptive fallback over unmatched lines.
+pub const MAX_UNMATCHED_FALLBACK_TOKENS: usize = 120;
+
 /// Input payload accepted by `axiomem query-facts <input.json>`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FactGraphRequest {
     pub facts: Vec<FactTuple>,
     pub queries: Vec<FactQuery>,
+    #[serde(default)]
+    pub unmatched_lines: Vec<(u64, String)>,
 }
 
 /// One entity-seeded multi-hop query against both the active ontology graph
@@ -69,6 +78,8 @@ pub struct FactQueryResult {
     pub active_facts: Vec<FactTuple>,
     pub append_only_facts: Vec<FactTuple>,
     pub superseded_on_active_entities: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallback_lines: Vec<String>,
 }
 
 fn fact_supersession_rules() -> Result<Rules, BenchError> {
@@ -351,9 +362,34 @@ pub fn run_fact_queries(req: &FactGraphRequest) -> Result<FactGraphResponse, Ben
     let superseded_count = model.facts_of("superseded").len();
 
     let all_facts: Vec<FactTuple> = ordered.into_iter().map(|(_, f)| f).collect();
-    let active_idx = GraphIndex::build(active_facts);
+    let active_idx = GraphIndex::build(active_facts.clone());
     let append_idx = GraphIndex::build(all_facts.clone());
     let matcher = EntityMatcher::from_facts(&all_facts);
+
+    // Precompute superseded sequence IDs and (subj, overridden_obj) guards for safe fallback.
+    let active_by_key: HashMap<(&str, &str), &str> = active_facts
+        .iter()
+        .map(|(_, rel, subj, obj)| ((rel.as_str(), subj.as_str()), obj.as_str()))
+        .collect();
+    let superseded_seqs: HashSet<u64> = model
+        .facts_of("superseded")
+        .iter()
+        .map(|atom| id_to_seq[&atom[1]])
+        .collect();
+    let superseded_pairs: Vec<(String, String)> = all_facts
+        .iter()
+        .filter_map(|(_, rel, subj, obj)| {
+            let active_obj = active_by_key.get(&(rel.as_str(), subj.as_str()))?;
+            if active_obj.eq_ignore_ascii_case(obj) {
+                None
+            } else if subj.chars().count() >= 3 && obj.chars().count() >= 3 {
+                Some((subj.to_lowercase(), obj.to_lowercase()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let mut fallback_index: Option<HierarchicalMemory> = None;
 
     let mut results = Vec::with_capacity(req.queries.len());
     for q in &req.queries {
@@ -372,12 +408,27 @@ pub fn run_fact_queries(req: &FactGraphRequest) -> Result<FactGraphResponse, Ben
             .filter(|f| !active_set.contains(f))
             .count();
 
+        let fallback_lines =
+            if !req.unmatched_lines.is_empty() && (active_sub.len() <= 1 || seeds.is_empty()) {
+                let index = fallback_index.get_or_insert_with(|| {
+                    build_unmatched_fallback_index(
+                        &req.unmatched_lines,
+                        &superseded_seqs,
+                        &superseded_pairs,
+                    )
+                });
+                retrieve_unmatched_fallback(index, &q.question, MAX_UNMATCHED_FALLBACK_TOKENS)
+            } else {
+                Vec::new()
+            };
+
         results.push(FactQueryResult {
             id: q.id.clone(),
             seeds,
             active_facts: active_sub,
             append_only_facts: append_sub,
             superseded_on_active_entities,
+            fallback_lines,
         });
     }
 
@@ -390,6 +441,118 @@ pub fn run_fact_queries(req: &FactGraphRequest) -> Result<FactGraphResponse, Ben
         reasoner_ms,
         results,
     })
+}
+
+fn contains_superseded_pair(line: &str, superseded_pairs: &[(String, String)]) -> bool {
+    let lower = line.to_lowercase();
+    superseded_pairs
+        .iter()
+        .any(|(subj, old_obj)| lower.contains(subj.as_str()) && lower.contains(old_obj.as_str()))
+}
+
+fn build_unmatched_fallback_index(
+    unmatched_lines: &[(u64, String)],
+    superseded_seqs: &HashSet<u64>,
+    superseded_pairs: &[(String, String)],
+) -> HierarchicalMemory {
+    let mut mem = HierarchicalMemory::new(RetrievalConfig {
+        default_token_budget: MAX_UNMATCHED_FALLBACK_TOKENS,
+        max_backbone_groups: 3,
+        max_backbone_components: 4,
+        ..RetrievalConfig::default()
+    });
+    let safe_lines: Vec<(usize, String)> = unmatched_lines
+        .iter()
+        .filter(|(seq, line)| {
+            let trimmed = line.trim();
+            !trimmed.is_empty()
+                && !superseded_seqs.contains(seq)
+                && !contains_superseded_pair(trimmed, superseded_pairs)
+        })
+        .map(|(seq, line)| (*seq as usize, format!("[unmatched-ctx] {}", line.trim())))
+        .collect();
+
+    let corpus: Vec<&str> = safe_lines.iter().map(|(_, t)| t.as_str()).collect();
+    let embedder = TfIdfCharWordEmbedder::fit(&corpus);
+    mem.set_embedder(embedder.clone());
+
+    let mut raw_ids = Vec::with_capacity(safe_lines.len());
+    let mut min_seq = usize::MAX;
+    let mut max_seq = 0usize;
+    for (idx, (seq, labeled)) in safe_lines.iter().enumerate() {
+        let id = format!("u-{seq}-{idx}");
+        min_seq = min_seq.min(*seq);
+        max_seq = max_seq.max(*seq);
+        raw_ids.push(id.clone());
+        mem.add_raw_entry(RawEntry {
+            id: id.clone(),
+            seq: *seq,
+            timestamp: String::new(),
+            topic: "unmatched".to_string(),
+            text: labeled.clone(),
+            active: true,
+        });
+    }
+    if !raw_ids.is_empty() {
+        mem.add_segment(Segment {
+            id: "seg:unmatched".to_string(),
+            topic: "unmatched".to_string(),
+            start_seq: min_seq,
+            end_seq: max_seq,
+            raw_entry_ids: raw_ids,
+            text: String::new(),
+        });
+    }
+    for (idx, (seq, labeled)) in safe_lines.into_iter().enumerate() {
+        let id = format!("u-{seq}-{idx}");
+        let embedding = embedder.embed_text(&labeled);
+        mem.insert_component(MemoryComponent {
+            id,
+            seq,
+            kind: ComponentKind::Event,
+            segment_id: "seg:unmatched".to_string(),
+            maker: format!("seq#{seq}"),
+            text: labeled,
+            active: true,
+            tags: vec!["unmatched".to_string()],
+            embedding,
+        });
+    }
+    mem
+}
+
+fn retrieve_unmatched_fallback(
+    index: &HierarchicalMemory,
+    question: &str,
+    token_budget: usize,
+) -> Vec<String> {
+    let result = index.search(question, Some(token_budget));
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut used_tokens = 0usize;
+    for comp in result.selected_components {
+        if comp.score <= 0.0 || !seen.insert(comp.text.clone()) {
+            continue;
+        }
+        let cost = estimate_tokens(&comp.text) + 1;
+        if used_tokens + cost > token_budget {
+            break;
+        }
+        used_tokens += cost;
+        out.push(comp.text);
+    }
+    for entry in result.expanded_entries {
+        if !seen.insert(entry.text.clone()) {
+            continue;
+        }
+        let cost = estimate_tokens(&entry.text) + 1;
+        if used_tokens + cost > token_budget {
+            break;
+        }
+        used_tokens += cost;
+        out.push(entry.text);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -425,6 +588,7 @@ mod tests {
                 question: "Which country has the capital where Ada Lovelace was born?".into(),
                 max_hops: 3,
             }],
+            unmatched_lines: vec![],
         };
 
         let resp = run_fact_queries(&req).unwrap();
@@ -459,6 +623,7 @@ mod tests {
                 question: "What is the capital of Canada?".into(),
                 max_hops: 2,
             }],
+            unmatched_lines: vec![],
         };
         let resp = run_fact_queries(&req).unwrap();
         assert_eq!(resp.results[0].seeds, vec!["Canada"]);
@@ -487,6 +652,7 @@ mod tests {
                 question: "Tell me about Target.".into(),
                 max_hops: 3,
             }],
+            unmatched_lines: vec![],
         };
         let resp = run_fact_queries(&req).unwrap();
         // Forward edge Target -> Utopia is included; 13 incoming edges on Utopia are skipped.
@@ -512,6 +678,7 @@ mod tests {
                 question: "Tell me about Seed.".into(),
                 max_hops: 3,
             }],
+            unmatched_lines: vec![],
         };
         let resp = run_fact_queries(&req).unwrap();
         let active = &resp.results[0].active_facts;
@@ -532,8 +699,51 @@ mod tests {
                 question: "Tell me about Seed.".into(),
                 max_hops: 3,
             }],
+            unmatched_lines: vec![],
         };
         let resp2 = run_fact_queries(&req2).unwrap();
         assert!(resp2.results[0].active_facts.iter().any(|f| f.2 == "Peer"));
+    }
+
+    #[test]
+    fn unmatched_fallback_expands_uncertainty_without_leaking_superseded_pairs() {
+        let req = FactGraphRequest {
+            facts: vec![
+                (1, "capital".into(), "Zephyria".into(), "Oldburg".into()),
+                (2, "capital".into(), "Zephyria".into(), "Newhaven".into()),
+            ],
+            queries: vec![FactQuery {
+                id: "q_missing_entity".into(),
+                question: "Which treaty protects the harbor of Borealis?".into(),
+                max_hops: 3,
+            }],
+            unmatched_lines: vec![
+                (
+                    10,
+                    "Note: Zephyria once listed Oldburg in an archaic atlas.".into(),
+                ),
+                (
+                    11,
+                    "Borealis harbor is protected by the Meridian Maritime Treaty.".into(),
+                ),
+            ],
+        };
+        let resp = run_fact_queries(&req).unwrap();
+        let fb = &resp.results[0].fallback_lines;
+        assert!(
+            fb.iter()
+                .any(|ln| ln.starts_with("[unmatched-ctx]") && ln.contains("Meridian Maritime")),
+            "expected safe unmatched fallback line, got {fb:?}"
+        );
+        assert!(
+            !fb.iter().any(|ln| ln.contains("Oldburg")),
+            "superseded (subj, old_obj) must be filtered out: {fb:?}"
+        );
+        // Verify JSON backward compatibility when `unmatched_lines` is omitted.
+        let minimal: FactGraphRequest = serde_json::from_str(
+            r#"{"facts": [[1, "capital", "A", "B"]], "queries": [{"id": "q", "question": "A?"}]}"#,
+        )
+        .unwrap();
+        assert!(minimal.unmatched_lines.is_empty());
     }
 }

@@ -2,6 +2,19 @@
 
 All notable changes to Axiomem (矩刻) are documented in this file.
 
+## [0.2.0] - 2026-12-19
+
+### Added
+- **Zero-LLM `xMemory`-adapted hierarchical retrieval crate (`crates/axiomem-retrieval`)** implementing decoupling-before-aggregation (`RawEntry -> Segment -> typed MemoryComponent + #seq Maker's Mark -> Fano-bounded MemoryGroup`, `max_group_size = 12`), Eq. (1)–(3) online attach/split/merge maintenance, non-destructive `detach_superseded`, and Stage I/II adaptive retrieval (Eq. 4–5) with pluggable `Embedder` (`TfIdfCharWordEmbedder` for English, CJK, identifiers, and hashes) and `UncertaintyEstimator` (`CoverageUncertaintyEstimator`) traits.
+- **Read-only world projection helper** `TeamStore::project_world(at, known)` in `axiomem-core` for single-transaction retrieval indexing.
+- **SDK, CLI, stdio MCP, and Python SDK v0.2.0 search surface**: `AgentSession::search`, `axiomem_query` with `kind="search"` and `budget` (`1..=8000`, default `250`), top-level `axiomem search <db> <actor> <query> [--budget 250] [--at A] [--known K] [--compact]`, and `session.search(...)` in Python.
+- **Track 6 retrieval benchmark & dataset (`benchmarks/datasets/retrieval/correlated_collab_stream.json`, 18/18 MANIFEST verified)**: `60`-event correlated collaboration stream, 4 new Tier-2 metrics (`39` total, `0` Hard Safety Gate violations, `0` regressions vs v0.1.1, `938ms` release), 3 diagnostic ablations, and `eval_correlated_stream` example binary.
+- **Stage II unmatched-line fallback** in `axiomem-bench/src/fact_graph.rs` (`[unmatched-ctx]`, `120`-token cap, superseded `(subj, old_obj)` and `seq` guards), lifting deterministic `MAB-800` reachability from `719/800` to `721/800` (`0/800` stale).
+- **Bilingual `xMemory` architecture & extension guides** (`docs/xmemory-integration.md`, `docs/xmemory-integration.zh-CN.md`) and `benchmarks/results/public_comparison_v0.2.0.json` (live `flash` QA/handoff clearly labeled as carried forward from v0.1.1).
+
+### Fixed
+- Relevance-gated Stage I selection in `axiomem-retrieval/src/retrieve.rs` so irrelevant near-duplicate clusters cannot crowd out higher-relevance matches during Eq. (4) backbone selection.
+
 ## [0.1.1] - 2026-12-19
 
 ### Added

@@ -14,22 +14,29 @@ pub fn tool_definitions() -> Vec<Value> {
     vec![
         json!({
             "name": "axiomem_query",
-            "description": "Read ontological memory state from the local Axiomem store. Always start with kind='board' or kind='contract', then inspect a specific task with kind='resume' before writing.",
+            "description": "Read ontological memory state from the local Axiomem store. Start with kind='board' or kind='contract', use kind='search' for token-budgeted hierarchical retrieval across active records, and inspect a specific task with kind='resume' (brief=true) before writing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["contract", "board", "resume", "resume_brief", "record", "history", "trace"],
+                        "enum": ["contract", "board", "resume", "resume_brief", "record", "history", "trace", "search"],
                         "description": "Projection view to query."
                     },
                     "target": {
                         "type": "string",
-                        "description": "Task ID (for resume/resume_brief/history/trace) or record ID (for record)."
+                        "description": "Task ID (for resume/resume_brief/history/trace), record ID (for record), or query text (for search)."
                     },
                     "brief": {
                         "type": "boolean",
                         "description": "When true with kind='resume', returns the compact causal projection (~10x fewer tokens)."
+                    },
+                    "budget": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 8000,
+                        "default": 250,
+                        "description": "Token budget for kind='search' adaptive Stage II expansion."
                     },
                     "at": {
                         "type": "integer",
@@ -157,6 +164,15 @@ pub fn dispatch_tool_call(
             let target = args.get("target").and_then(Value::as_str);
             let at = parse_opt_usize(args, "at")?;
             let known = parse_opt_usize(args, "known")?;
+            if kind == "search" {
+                let q = target.ok_or_else(|| {
+                    AxiomemError::Rejected(
+                        "missing string field 'target' (search query) for kind='search'".into(),
+                    )
+                })?;
+                let budget = parse_opt_usize(args, "budget")?;
+                return session.search(q, budget, at, known);
+            }
             let after = parse_opt_usize(args, "after")?.unwrap_or(0);
             let limit = parse_opt_usize(args, "limit")?.unwrap_or(30);
             session.query(kind, target, at, known, after, limit)

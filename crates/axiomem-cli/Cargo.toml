@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 axiomem-ontology.workspace = true
 axiomem-core.workspace = true
+axiomem-retrieval.workspace = true
 axiomem-sdk.workspace = true
 axiomem-bench.workspace = true
 clap.workspace = true

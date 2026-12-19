@@ -1,0 +1,18 @@
+[package]
+name = "axiomem-retrieval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Zero-LLM deterministic hierarchical memory and adaptive two-stage retrieval inspired by xMemory (arXiv:2602.02007v4)."
+
+[dependencies]
+axiomem-core.workspace = true
+axiomem-ontology.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

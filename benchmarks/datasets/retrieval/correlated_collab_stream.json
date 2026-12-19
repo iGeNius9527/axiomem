@@ -1,0 +1,821 @@
+{
+  "benchmark_id": "correlated-collab-stream-v1",
+  "license": "MIT",
+  "description": "High-correlation 60-event multi-agent engineering and research collaboration stream (Axiomem v0.2.0) testing decoupling-before-aggregation, Fano-bounded grouping (max_group_size=12), supersession isolation, near-duplicate chatter suppression, and Stage II segment expansion.",
+  "rolling_summary": "Between mid-September and early October 2026, engineering and research agents executed six coordinated workstreams under lead_maya. In auth migration, the team replaced legacy token handling with /v2/oauth/token and lowered introspection timeout to 850ms while establishing a standard deprecation window. Cache sharding occupied the longest stretch of activity: after repeated staging soak checks passed with steady p99 latency, the cluster migrated to 16 shards using consistent hashing and completed an orderly handoff. Billing audit ran routine ledger reconciliation sweeps with zero variance and confirmed European regulatory compliance controls remained documented. In ML evaluation, a contamination audit prompted retiring the earlier evaluation source, switching exclusively to cohort_beta, and dialing the replay rate down to 50%. Release gating hit a transient staging TLS edge-proxy failure that blocked promotion until certificates were re-issued and staging_tls_pass_v2 cleared verification, allowing final release approval in early October. Shortly afterward, an incident postmortem reviewed the brief TLS-related edge outage, confirmed service recovery, and kept the updated auth and cache topology intact with follow-up monitoring scheduled.",
+  "segments": [
+    {
+      "id": "auth_migration",
+      "title": "Auth Endpoint & Timeout Migration",
+      "owner": "agent_auth",
+      "description": "Migration from legacy token issuance and conservative timeouts to OAuth v2 with an anchored deprecation window.",
+      "start_seq": 1,
+      "end_seq": 9
+    },
+    {
+      "id": "cache_sharding",
+      "title": "Distributed Cache Sharding Rollout",
+      "owner": "agent_cache",
+      "description": "High-correlation rollout featuring repeated staging soak checks, rollback guardrails, handoff, and shard expansion past the Fano group cap.",
+      "start_seq": 10,
+      "end_seq": 27
+    },
+    {
+      "id": "billing_audit",
+      "title": "EU Billing Ledger Audit",
+      "owner": "agent_billing",
+      "description": "Periodic ledger reconciliation sweeps anchored by strict GDPR hardware and regional pinning constraints.",
+      "start_seq": 28,
+      "end_seq": 36
+    },
+    {
+      "id": "ml_eval_cohort",
+      "title": "ML Evaluation Cohort Calibration",
+      "owner": "agent_ml",
+      "description": "Evaluation replay rate adjustment and formal retirement of a contaminated baseline evaluation source.",
+      "start_seq": 37,
+      "end_seq": 45
+    },
+    {
+      "id": "release_gate",
+      "title": "Production Release Gate & TLS Re-attestation",
+      "owner": "agent_rel",
+      "description": "Security veto rule definition, retracted and re-issued staging TLS attestations, canary bake checks, and final approval.",
+      "start_seq": 46,
+      "end_seq": 54
+    },
+    {
+      "id": "incident_postmortem",
+      "title": "Edge Proxy Incident Postmortem",
+      "owner": "agent_sre",
+      "description": "Root-cause analysis, fix commit traceability, recovery timeline confirmation, and cross-workstream topology verification.",
+      "start_seq": 55,
+      "end_seq": 60
+    }
+  ],
+  "entries": [
+    {
+      "id": "e01",
+      "seq": 1,
+      "timestamp": "2026-09-14T08:00:00Z",
+      "topic": "auth_migration",
+      "kind": "handoff",
+      "actor": "lead_maya",
+      "text": "Assigned auth_migration workstream to agent_auth to harden token issuance, reduce introspection tail latency, and track legacy sunset milestones.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e02",
+      "seq": 2,
+      "timestamp": "2026-09-14T08:20:00Z",
+      "topic": "auth_migration",
+      "kind": "fact",
+      "actor": "agent_auth",
+      "text": "Baseline gateway currently routes token issuance requests through legacy endpoint /v1/token without audience-bound refresh tokens.",
+      "active": false,
+      "superseded_by": "e07"
+    },
+    {
+      "id": "e03",
+      "seq": 3,
+      "timestamp": "2026-09-14T08:35:00Z",
+      "topic": "auth_migration",
+      "kind": "fact",
+      "actor": "agent_auth",
+      "text": "Baseline token introspection client timeout is configured to 3000ms pending latency profiling.",
+      "active": false,
+      "superseded_by": "e08"
+    },
+    {
+      "id": "e04",
+      "seq": 4,
+      "timestamp": "2026-09-14T09:10:00Z",
+      "topic": "auth_migration",
+      "kind": "constraint",
+      "actor": "rev_comp",
+      "text": "Logged formal legacy auth deprecation notice and partner transition calendar inside compliance packet.",
+      "active": true,
+      "superseded_by": null,
+      "segment_detail": "Compliance packet AUTH-DEP-14 records that the legacy auth deprecation window opened on 2026-09-14 for a mandatory 90-day transition period, setting the hard sunset cutoff date to 2026-12-13 after which unmigrated callers receive HTTP 410."
+    },
+    {
+      "id": "e05",
+      "seq": 5,
+      "timestamp": "2026-09-14T11:00:00Z",
+      "topic": "auth_migration",
+      "kind": "checkpoint",
+      "actor": "agent_auth",
+      "text": "Completed shadow-traffic replay against OAuth v2 route handlers; JWT key rotation and audience checks passed dry run.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e06",
+      "seq": 6,
+      "timestamp": "2026-09-15T09:30:00Z",
+      "topic": "auth_migration",
+      "kind": "artifact",
+      "actor": "agent_auth",
+      "text": "Published auth-router-v2 config bundle (sha256:4a91d2e8) enforcing strict PKCE and short-lived access tokens.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e07",
+      "seq": 7,
+      "timestamp": "2026-09-15T14:15:00Z",
+      "topic": "auth_migration",
+      "kind": "fact",
+      "actor": "agent_auth",
+      "text": "Cut over production token issuance to /v2/oauth/token; superseded route e02 is removed from active routing tables.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e08",
+      "seq": 8,
+      "timestamp": "2026-09-15T16:00:00Z",
+      "topic": "auth_migration",
+      "kind": "fact",
+      "actor": "agent_auth",
+      "text": "Tightened production token introspection timeout to 850ms after p99 stayed below 410ms under load; replaces e03.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e09",
+      "seq": 9,
+      "timestamp": "2026-09-16T10:00:00Z",
+      "topic": "auth_migration",
+      "kind": "review",
+      "actor": "rev_sec",
+      "text": "Approved auth_migration cutover: audience binding verified and 850ms introspection ceiling holds under synthetic bursts.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e10",
+      "seq": 10,
+      "timestamp": "2026-09-17T08:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "handoff",
+      "actor": "lead_maya",
+      "text": "Opened cache_sharding workstream and handed execution ownership to agent_cache with staged canary soak requirements.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e11",
+      "seq": 11,
+      "timestamp": "2026-09-17T08:25:00Z",
+      "topic": "cache_sharding",
+      "kind": "fact",
+      "actor": "agent_cache",
+      "text": "Initial staging cache ring is provisioned with 8 shards using static modulo placement.",
+      "active": false,
+      "superseded_by": "e25"
+    },
+    {
+      "id": "e12",
+      "seq": 12,
+      "timestamp": "2026-09-17T09:05:00Z",
+      "topic": "cache_sharding",
+      "kind": "constraint",
+      "actor": "lead_maya",
+      "text": "Soak rollback guardrail set by lead_maya: abort shard expansion immediately if error rate exceeds 0.05% or p99 crosses 25ms for two consecutive windows.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e13",
+      "seq": 13,
+      "timestamp": "2026-09-17T12:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #01 passed with p99 latency stable at 14.1ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e14",
+      "seq": 14,
+      "timestamp": "2026-09-18T00:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #02 passed with p99 latency stable at 14.3ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e15",
+      "seq": 15,
+      "timestamp": "2026-09-18T12:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #03 passed with p99 latency stable at 13.9ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e16",
+      "seq": 16,
+      "timestamp": "2026-09-19T00:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #04 passed with p99 latency stable at 14.0ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e17",
+      "seq": 17,
+      "timestamp": "2026-09-19T12:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #05 passed with p99 latency stable at 14.2ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e18",
+      "seq": 18,
+      "timestamp": "2026-09-20T00:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #06 passed with p99 latency stable at 14.4ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e19",
+      "seq": 19,
+      "timestamp": "2026-09-20T12:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #07 passed with p99 latency stable at 13.8ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e20",
+      "seq": 20,
+      "timestamp": "2026-09-21T00:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #08 passed with p99 latency stable at 14.1ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e21",
+      "seq": 21,
+      "timestamp": "2026-09-21T12:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #09 passed with p99 latency stable at 14.0ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e22",
+      "seq": 22,
+      "timestamp": "2026-09-22T00:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #10 passed with p99 latency stable at 14.2ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e23",
+      "seq": 23,
+      "timestamp": "2026-09-22T12:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #11 passed with p99 latency stable at 13.9ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e24",
+      "seq": 24,
+      "timestamp": "2026-09-23T00:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "checkpoint",
+      "actor": "agent_cache",
+      "text": "Cache sharding staging soak check #12 passed with p99 latency stable at 14.0ms and error rate 0.01%; continuing phased rollout.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e25",
+      "seq": 25,
+      "timestamp": "2026-09-23T15:20:00Z",
+      "topic": "cache_sharding",
+      "kind": "fact",
+      "actor": "agent_cache",
+      "text": "Production cache cluster cut over on 2026-09-23 to 16 shards using consistent hashing with 256 virtual nodes per shard; supersedes e11.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e26",
+      "seq": 26,
+      "timestamp": "2026-09-23T18:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "artifact",
+      "actor": "agent_cache",
+      "text": "Uploaded cache-ring-topology-v2.json (sha256:8c1f0b73) capturing live consistent hashing slot distribution and drain metrics.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e27",
+      "seq": 27,
+      "timestamp": "2026-09-24T09:00:00Z",
+      "topic": "cache_sharding",
+      "kind": "review",
+      "actor": "rev_qa",
+      "text": "Verified hot-key rebalance on the 16-shard ring: eviction ratio remained flat and soak rollback limits were never breached.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e28",
+      "seq": 28,
+      "timestamp": "2026-09-25T08:00:00Z",
+      "topic": "billing_audit",
+      "kind": "handoff",
+      "actor": "lead_maya",
+      "text": "Started billing_audit workstream under agent_billing to reconcile quarterly invoice batches and confirm regulatory residency controls.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e29",
+      "seq": 29,
+      "timestamp": "2026-09-25T08:40:00Z",
+      "topic": "billing_audit",
+      "kind": "constraint",
+      "actor": "rev_comp",
+      "text": "Recorded mandatory EU data residency appendix for billing export pipelines prior to automated ledger sweeps.",
+      "active": true,
+      "superseded_by": null,
+      "segment_detail": "GDPR residency directive EU-BILL-07 mandates that all EU tenant invoice exports stay pinned to region eu-central-1 and sign payloads solely with dedicated hardware security module hsm-eu-02; cross-region replication or egress to us-east-1 is strictly prohibited."
+    },
+    {
+      "id": "e30",
+      "seq": 30,
+      "timestamp": "2026-09-25T10:00:00Z",
+      "topic": "billing_audit",
+      "kind": "checkpoint",
+      "actor": "agent_billing",
+      "text": "Billing audit shard batch #01 reconciled against ledger snapshot with zero variance; continuing hourly sweep.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e31",
+      "seq": 31,
+      "timestamp": "2026-09-25T12:00:00Z",
+      "topic": "billing_audit",
+      "kind": "checkpoint",
+      "actor": "agent_billing",
+      "text": "Billing audit shard batch #02 reconciled against ledger snapshot with zero variance; continuing hourly sweep.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e32",
+      "seq": 32,
+      "timestamp": "2026-09-25T14:00:00Z",
+      "topic": "billing_audit",
+      "kind": "checkpoint",
+      "actor": "agent_billing",
+      "text": "Billing audit shard batch #03 reconciled against ledger snapshot with zero variance; continuing hourly sweep.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e33",
+      "seq": 33,
+      "timestamp": "2026-09-25T16:00:00Z",
+      "topic": "billing_audit",
+      "kind": "checkpoint",
+      "actor": "agent_billing",
+      "text": "Billing audit shard batch #04 reconciled against ledger snapshot with zero variance; continuing hourly sweep.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e34",
+      "seq": 34,
+      "timestamp": "2026-09-26T09:15:00Z",
+      "topic": "billing_audit",
+      "kind": "attestation",
+      "actor": "rev_comp",
+      "text": "Attested zero-variance invoice totals across 148,200 billing records with HSM export signatures verified.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e35",
+      "seq": 35,
+      "timestamp": "2026-09-26T11:30:00Z",
+      "topic": "billing_audit",
+      "kind": "artifact",
+      "actor": "agent_billing",
+      "text": "Archived billing-reconciliation-q3.parquet (sha256:b32d9f11) under regional immutable retention lock.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e36",
+      "seq": 36,
+      "timestamp": "2026-09-26T15:00:00Z",
+      "topic": "billing_audit",
+      "kind": "review",
+      "actor": "rev_comp",
+      "text": "Signed off billing_audit completion with zero discrepancies and full regional custody audit trail.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e37",
+      "seq": 37,
+      "timestamp": "2026-09-28T08:00:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "handoff",
+      "actor": "lead_maya",
+      "text": "Initiated ml_eval_cohort calibration under agent_ml to benchmark regression detection before production promotion.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e38",
+      "seq": 38,
+      "timestamp": "2026-09-28T09:10:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "fact",
+      "actor": "agent_ml",
+      "text": "Initial evaluation runner config sets historical prompt replay rate to 60% per shard.",
+      "active": false,
+      "superseded_by": "e43"
+    },
+    {
+      "id": "e39",
+      "seq": 39,
+      "timestamp": "2026-09-28T10:00:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "artifact",
+      "actor": "agent_ml",
+      "text": "Bound dataset cohort_alpha (sha256:17de4c09) as the initial primary evaluation source for baseline runs.",
+      "active": false,
+      "superseded_by": "e44"
+    },
+    {
+      "id": "e40",
+      "seq": 40,
+      "timestamp": "2026-09-29T08:00:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "checkpoint",
+      "actor": "agent_ml",
+      "text": "ML eval cohort sweep #01 completed batch scoring with loss delta within tolerance; continuing queued prompts.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e41",
+      "seq": 41,
+      "timestamp": "2026-09-29T16:00:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "checkpoint",
+      "actor": "agent_ml",
+      "text": "ML eval cohort sweep #02 completed batch scoring with loss delta within tolerance; continuing queued prompts.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e42",
+      "seq": 42,
+      "timestamp": "2026-09-30T08:00:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "checkpoint",
+      "actor": "agent_ml",
+      "text": "ML eval cohort sweep #03 completed batch scoring with loss delta within tolerance; continuing queued prompts.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e43",
+      "seq": 43,
+      "timestamp": "2026-09-30T15:30:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "fact",
+      "actor": "agent_ml",
+      "text": "Adjusted ML evaluation replay rate down to 50% to match production traffic skew and curb overfitting; replaces e38.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e44",
+      "seq": 44,
+      "timestamp": "2026-10-01T11:20:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "retirement",
+      "actor": "lead_maya",
+      "text": "On 2026-10-01 formally retired prior evaluation source e39 after contamination audit; promoted cohort_beta as sole active eval source.",
+      "active": true,
+      "superseded_by": null,
+      "segment_detail": "Contamination audit CA-19 found 112 overlapping holdout prompts inside retired artifact e39. Clean replacement cohort_beta (sha256:90aa3f52) passed exact n-gram disjointness verification and governs all scoring runs from 2026-10-01 onward."
+    },
+    {
+      "id": "e45",
+      "seq": 45,
+      "timestamp": "2026-10-01T17:00:00Z",
+      "topic": "ml_eval_cohort",
+      "kind": "review",
+      "actor": "rev_qa",
+      "text": "Confirmed cohort_beta calibration run at 50% replay rate reproduced regression signals without holdout leakage.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e46",
+      "seq": 46,
+      "timestamp": "2026-10-02T08:00:00Z",
+      "topic": "release_gate",
+      "kind": "constraint",
+      "actor": "rev_sec",
+      "text": "Security reviewer rev_sec published binding release-gate veto criteria in the promotion checklist.",
+      "active": true,
+      "superseded_by": null,
+      "segment_detail": "Promotion policy SEC-GATE-04 specifies that rev_sec automatically vetoes production release if any open sev-2 cryptographic exception remains unresolved or if the release artifact lacks a detached signed sbom-sha256 manifest."
+    },
+    {
+      "id": "e47",
+      "seq": 47,
+      "timestamp": "2026-10-02T10:30:00Z",
+      "topic": "release_gate",
+      "kind": "attestation",
+      "actor": "rev_qa",
+      "text": "Initial TLS smoke check recorded staging_tls_ok against primary hostname only without wildcard SNI validation.",
+      "active": false,
+      "superseded_by": "e49"
+    },
+    {
+      "id": "e48",
+      "seq": 48,
+      "timestamp": "2026-10-02T13:00:00Z",
+      "topic": "release_gate",
+      "kind": "checkpoint",
+      "actor": "agent_rel",
+      "text": "Release gate canary monitor #01 stayed green with traffic steady and alert queue empty; continuing bake window.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e49",
+      "seq": 49,
+      "timestamp": "2026-10-02T17:15:00Z",
+      "topic": "release_gate",
+      "kind": "attestation",
+      "actor": "rev_sec",
+      "text": "Retracted e47 and recorded staging_tls_fail after wildcard edge proxy handshake rejected secondary API subdomain.",
+      "active": false,
+      "superseded_by": "e51"
+    },
+    {
+      "id": "e50",
+      "seq": 50,
+      "timestamp": "2026-10-03T09:00:00Z",
+      "topic": "release_gate",
+      "kind": "checkpoint",
+      "actor": "agent_rel",
+      "text": "Release gate canary monitor #02 stayed green with traffic steady and alert queue empty; continuing bake window.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e51",
+      "seq": 51,
+      "timestamp": "2026-10-03T15:40:00Z",
+      "topic": "release_gate",
+      "kind": "attestation",
+      "actor": "rev_sec",
+      "text": "Verified re-issued wildcard certificate across all edge nodes and recorded active attestation staging_tls_pass_v2; supersedes e49.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e52",
+      "seq": 52,
+      "timestamp": "2026-10-04T08:00:00Z",
+      "topic": "release_gate",
+      "kind": "checkpoint",
+      "actor": "agent_rel",
+      "text": "Release gate canary monitor #03 stayed green with traffic steady and alert queue empty; continuing bake window.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e53",
+      "seq": 53,
+      "timestamp": "2026-10-04T11:10:00Z",
+      "topic": "release_gate",
+      "kind": "artifact",
+      "actor": "agent_rel",
+      "text": "Attached signed release manifest and detached sbom-sha256 digest (sha256:6f801c44) with zero open crypto exceptions.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e54",
+      "seq": 54,
+      "timestamp": "2026-10-04T16:30:00Z",
+      "topic": "release_gate",
+      "kind": "review",
+      "actor": "rev_sec",
+      "text": "Final release gate approved on 2026-10-04 following active attestation staging_tls_pass_v2 and verified sbom-sha256 signature.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e55",
+      "seq": 55,
+      "timestamp": "2026-10-06T03:14:00Z",
+      "topic": "incident_postmortem",
+      "kind": "handoff",
+      "actor": "lead_maya",
+      "text": "Paged agent_sre to lead incident_postmortem after brief edge TLS handshake failures impacted secondary regional ingress.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e56",
+      "seq": 56,
+      "timestamp": "2026-10-06T05:05:00Z",
+      "topic": "incident_postmortem",
+      "kind": "fact",
+      "actor": "agent_sre",
+      "text": "Completed initial triage for the October edge outage and logged remediation commit reference in the postmortem dossier.",
+      "active": true,
+      "superseded_by": null,
+      "segment_detail": "Root-cause trace PM-2026-10 confirmed a stale SNI template caused a SAN mismatch on one edge proxy pool after rotation. Emergency remediation commit 9f4c2a1 rebuilt the SNI map, restoring healthy handshakes with an 18-minute RTO."
+    },
+    {
+      "id": "e57",
+      "seq": 57,
+      "timestamp": "2026-10-06T12:40:00Z",
+      "topic": "incident_postmortem",
+      "kind": "checkpoint",
+      "actor": "agent_sre",
+      "text": "Confirmed incident recovery closed on 2026-10-06 with synthetic edge probes green across all POPs for six consecutive hours.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e58",
+      "seq": 58,
+      "timestamp": "2026-10-07T09:00:00Z",
+      "topic": "incident_postmortem",
+      "kind": "attestation",
+      "actor": "rev_qa",
+      "text": "Verified post-incident production invariants: /v2/oauth/token active at 850ms timeout and cache ring holding steady at 16 shards.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e59",
+      "seq": 59,
+      "timestamp": "2026-10-07T16:15:00Z",
+      "topic": "incident_postmortem",
+      "kind": "artifact",
+      "actor": "agent_sre",
+      "text": "Published postmortem-edge-sni-2026-10.md (sha256:d15c77e2) with automated wildcard SAN drift assertions added to CI.",
+      "active": true,
+      "superseded_by": null
+    },
+    {
+      "id": "e60",
+      "seq": 60,
+      "timestamp": "2026-10-08T10:00:00Z",
+      "topic": "incident_postmortem",
+      "kind": "review",
+      "actor": "lead_maya",
+      "text": "Closed postmortem review cycle: all six workstreams reconciled, retired sources isolated, and active topology verified for handoff.",
+      "active": true,
+      "superseded_by": null
+    }
+  ],
+  "queries": [
+    {
+      "id": "q01",
+      "category": "multi_hop",
+      "question": "Across auth migration and cache sharding, what is the active OAuth token endpoint, token introspection timeout, and current production shard count?",
+      "required_evidence_units": ["/v2/oauth/token", "850ms", "16 shards"],
+      "forbidden_stale_terms": ["/v1/token", "3000ms", "8 shards"],
+      "needs_segment_expansion": false
+    },
+    {
+      "id": "q02",
+      "category": "multi_hop",
+      "question": "Which active evaluation source and replay rate govern ML scoring after the contamination audit, and which release TLS attestation currently passes?",
+      "required_evidence_units": ["cohort_beta", "50%", "staging_tls_pass_v2"],
+      "forbidden_stale_terms": ["cohort_alpha", "60%", "staging_tls_ok", "staging_tls_fail"],
+      "needs_segment_expansion": false
+    },
+    {
+      "id": "q03",
+      "category": "multi_hop",
+      "question": "During the October incident postmortem, which root cause triggered the outage, which commit fixed it, and which earlier auth and cache settings remained active?",
+      "required_evidence_units": ["san mismatch", "9f4c2a1", "16 shards", "/v2/oauth/token"],
+      "forbidden_stale_terms": ["8 shards", "/v1/token"],
+      "needs_segment_expansion": true
+    },
+    {
+      "id": "q04",
+      "category": "temporal",
+      "question": "When did the legacy auth deprecation window officially start, and what is its exact sunset cutoff date?",
+      "required_evidence_units": ["2026-09-14", "2026-12-13", "90-day"],
+      "forbidden_stale_terms": [],
+      "needs_segment_expansion": true
+    },
+    {
+      "id": "q05",
+      "category": "temporal",
+      "question": "On what date did the cache cluster cut over to its current shard count, and when did the postmortem confirm incident recovery closed?",
+      "required_evidence_units": ["2026-09-23", "16 shards", "2026-10-06"],
+      "forbidden_stale_terms": ["8 shards"],
+      "needs_segment_expansion": false
+    },
+    {
+      "id": "q06",
+      "category": "temporal",
+      "question": "On what date did the contamination audit retire the prior ML eval source in favor of its replacement, and when was the final release gate approved?",
+      "required_evidence_units": ["2026-10-01", "cohort_beta", "2026-10-04"],
+      "forbidden_stale_terms": ["cohort_alpha"],
+      "needs_segment_expansion": false
+    },
+    {
+      "id": "q07",
+      "category": "subtle_constraint",
+      "question": "What GDPR region and hardware security module pinning constraint governs EU tenant billing exports?",
+      "required_evidence_units": ["eu-central-1", "hsm-eu-02", "us-east-1"],
+      "forbidden_stale_terms": [],
+      "needs_segment_expansion": true
+    },
+    {
+      "id": "q08",
+      "category": "subtle_constraint",
+      "question": "Under what exact condition does the security reviewer veto release gate promotion?",
+      "required_evidence_units": ["rev_sec", "sev-2", "sbom-sha256"],
+      "forbidden_stale_terms": [],
+      "needs_segment_expansion": true
+    },
+    {
+      "id": "q09",
+      "category": "subtle_constraint",
+      "question": "What rollback threshold governs cache sharding staging soak checks, and who set it?",
+      "required_evidence_units": ["0.05%", "25ms", "lead_maya"],
+      "forbidden_stale_terms": [],
+      "needs_segment_expansion": false
+    },
+    {
+      "id": "q10",
+      "category": "conflict_update",
+      "question": "What is the current authoritative OAuth token endpoint and introspection timeout after auth migration updates?",
+      "required_evidence_units": ["/v2/oauth/token", "850ms"],
+      "forbidden_stale_terms": ["/v1/token", "3000ms"],
+      "needs_segment_expansion": false
+    },
+    {
+      "id": "q11",
+      "category": "conflict_update",
+      "question": "How many active shards does the production cache cluster run right now and with what placement strategy?",
+      "required_evidence_units": ["16 shards", "consistent hashing"],
+      "forbidden_stale_terms": ["8 shards"],
+      "needs_segment_expansion": false
+    },
+    {
+      "id": "q12",
+      "category": "conflict_update",
+      "question": "Which staging TLS attestation, active ML eval cohort, and replay rate are currently valid for production readiness?",
+      "required_evidence_units": ["staging_tls_pass_v2", "50%", "cohort_beta"],
+      "forbidden_stale_terms": ["staging_tls_ok", "staging_tls_fail", "60%", "cohort_alpha"],
+      "needs_segment_expansion": false
+    }
+  ]
+}

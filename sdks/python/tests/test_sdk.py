@@ -185,6 +185,53 @@ class PythonSdkTest(unittest.TestCase):
         board = worker_dispatch.dispatch("axiomem_query", {"kind": "board"})
         self.assertEqual(board["data"]["tasks"][0]["id"], "t1")
 
+    def test_search_and_superseded_exclusion(self) -> None:
+        self.client.init(
+            title="Search Demo",
+            roster={"lead": "lead", "w1": "worker", "rev": "reviewer"},
+        )
+        lead = self.client.session("lead")
+        lead.insert_plan(
+            "p1",
+            0,
+            [{"id": "t1", "goal": "Ship search", "criteria": "Clean recall", "requires": []}],
+        )
+        lead.assign_task("a1", 1, "t1", "w1", "start")
+        w1 = self.client.session("w1")
+        w1.insert_checkpoint("cp1", 2, "t1", {}, "old draft", "keep working", "obsolete placeholder")
+        w1.insert_artifact("art1", 3, "t1", {}, "final report", "xMemory hierarchical retrieval report")
+
+        res = w1.search("hierarchical retrieval report t1", budget=250)
+        self.assertEqual(res["actor"], "w1")
+        self.assertEqual(res["head"], 4)
+        data = res["data"]
+        self.assertLessEqual(data["estimated_tokens"], 250)
+        comp_ids = [c["id"] for c in data["components"]]
+        self.assertIn("art1", comp_ids)
+        self.assertNotIn("cp1", comp_ids)
+        self.assertGreaterEqual(data["superseded_excluded_count"], 1)
+
+        # ToolDispatcher forwards kind='search' and budget
+        via_tool = ToolDispatcher(w1).dispatch(
+            "axiomem_query",
+            {"kind": "search", "target": "hierarchical retrieval report t1", "budget": 200},
+        )
+        self.assertLessEqual(via_tool["data"]["estimated_tokens"], 200)
+        self.assertIn("art1", [c["id"] for c in via_tool["data"]["components"]])
+        self.assertNotIn("cp1", [c["id"] for c in via_tool["data"]["components"]])
+
+        # Bi-temporal query sees cp1 when it was active at seq 3
+        hist = w1.search("old draft obsolete placeholder", budget=250, at=3, known=3)
+        self.assertEqual(hist["at"], 3)
+        self.assertEqual(hist["known"], 3)
+        self.assertIn("cp1", [c["id"] for c in hist["data"]["components"]])
+
+        # Invalid budget and missing query target rejected
+        with self.assertRaises(AxiomemError):
+            w1.search("report", budget=0)
+        with self.assertRaises(AxiomemError):
+            w1.query("search")
+
     def test_stdio_mcp_server(self) -> None:
         self.client.init(
             title="MCP Smoke",
@@ -220,6 +267,15 @@ class PythonSdkTest(unittest.TestCase):
                 "method": "tools/call",
                 "params": {"name": "axiomem_query", "arguments": {"kind": "resume", "target": "core", "brief": True}},
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "axiomem_query",
+                    "arguments": {"kind": "search", "target": "Build core", "budget": 180},
+                },
+            },
         ]
         stdin_data = "\n".join(json.dumps(r) for r in requests) + "\n"
         proc = subprocess.run(
@@ -230,8 +286,9 @@ class PythonSdkTest(unittest.TestCase):
             check=True,
         )
         lines = [json.loads(line) for line in proc.stdout.strip().splitlines()]
-        self.assertEqual(len(lines), 5)  # notification emits no response
+        self.assertEqual(len(lines), 6)  # notification emits no response
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "axiomem")
+        self.assertIn("kind='search'", lines[0]["result"]["instructions"])
         self.assertEqual(len(lines[1]["result"]["tools"]), 4)
         self.assertFalse(lines[2]["result"]["isError"])
         self.assertEqual(lines[2]["result"]["structuredContent"]["head"], 1)
@@ -239,6 +296,12 @@ class PythonSdkTest(unittest.TestCase):
         self.assertFalse(lines[4]["result"]["isError"])
         self.assertEqual(lines[4]["result"]["structuredContent"]["data"]["state"], "UNASSIGNED")
         self.assertNotIn("\n", lines[4]["result"]["content"][0]["text"])
+        self.assertFalse(lines[5]["result"]["isError"])
+        self.assertNotIn("\n", lines[5]["result"]["content"][0]["text"])
+        search_payload = lines[5]["result"]["structuredContent"]
+        self.assertEqual(search_payload["head"], 1)
+        self.assertLessEqual(search_payload["data"]["estimated_tokens"], 180)
+        self.assertIn("task:core", [c["id"] for c in search_payload["data"]["components"]])
 
 
 if __name__ == "__main__":

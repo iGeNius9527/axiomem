@@ -10,10 +10,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use axiomem_core::{
-    create_store, AxiomemError, CommandReceipt, IntegrityReport, Role, TaskPolicy, TeamStore,
-    TraceReport,
+    create_store, require, AxiomemError, CommandReceipt, IntegrityReport, Role, TaskPolicy,
+    TeamStore, TraceReport,
 };
 use axiomem_ontology::sha256_hex_bytes;
+use axiomem_retrieval::{RetrievalConfig, TeamMemoryIndex};
 use serde_json::{json, Value};
 
 pub use tools::{dispatch_tool_call, tool_definitions};
@@ -113,7 +114,43 @@ impl AgentSession {
         after: usize,
         limit: usize,
     ) -> Result<Value, AxiomemError> {
+        if kind == "search" {
+            let q = target.ok_or_else(|| {
+                AxiomemError::Rejected("missing search query in 'target' for kind='search'".into())
+            })?;
+            return self.search(q, None, at, known);
+        }
         self.store.read(kind, target, at, known, after, limit)
+    }
+
+    /// Runs zero-LLM two-stage hierarchical memory retrieval (xMemory) over the
+    /// projected world at `(at, known)` within the requested token budget (`1..=8000`).
+    pub fn search(
+        &self,
+        query: &str,
+        budget: Option<usize>,
+        at: Option<usize>,
+        known: Option<usize>,
+    ) -> Result<Value, AxiomemError> {
+        let effective_budget = budget.unwrap_or(250);
+        require(
+            (1..=8000).contains(&effective_budget),
+            "search budget must be between 1 and 8000 tokens",
+        )?;
+        let (head, t, k, world) = self.store.project_world(at, known)?;
+        let config = RetrievalConfig {
+            default_token_budget: effective_budget,
+            ..RetrievalConfig::default()
+        };
+        let result =
+            TeamMemoryIndex::from_world(&world, config).search(query, Some(effective_budget));
+        Ok(json!({
+            "actor": self.store.actor(),
+            "head": head,
+            "at": t,
+            "known": k,
+            "data": result.to_compact_json(),
+        }))
     }
 
     pub fn contract(&self) -> Result<Value, AxiomemError> {
@@ -628,6 +665,67 @@ mod tests {
             )
             .unwrap();
         assert_eq!(via_tool["data"], brief["data"]);
+
+        // Two-stage hierarchical search (xMemory) excludes superseded/withdrawn records.
+        let search_res = b.search("Final spec task1", Some(250), None, None).unwrap();
+        assert_eq!(search_res["actor"], "agent_b");
+        assert_eq!(search_res["head"], 8);
+        assert_eq!(search_res["at"], 8);
+        assert_eq!(search_res["known"], 8);
+        let search_data = &search_res["data"];
+        assert!(search_data["estimated_tokens"].as_u64().unwrap() <= 250);
+        let comp_ids: Vec<&str> = search_data["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        assert!(
+            comp_ids.contains(&"art1"),
+            "expected active artifact art1 in {comp_ids:?}"
+        );
+        assert!(
+            !comp_ids.contains(&"cp1"),
+            "superseded checkpoint cp1 must not appear in active components: {comp_ids:?}"
+        );
+        assert!(
+            !comp_ids.contains(&"rev1"),
+            "withdrawn review rev1 must not appear in active components: {comp_ids:?}"
+        );
+        assert!(search_data["superseded_excluded_count"].as_u64().unwrap() >= 1);
+
+        let search_via_tool = b
+            .dispatch_tool_call(
+                "axiomem_query",
+                json!({"kind": "search", "target": "Final spec task1", "budget": 250}),
+            )
+            .unwrap();
+        assert_eq!(search_via_tool["data"], search_res["data"]);
+
+        // Bi-temporal historical search sees cp1 when it was the active focus at seq 3.
+        let hist_search = b
+            .search("Half done task1", Some(250), Some(3), Some(3))
+            .unwrap();
+        assert_eq!(hist_search["at"], 3);
+        assert_eq!(hist_search["known"], 3);
+        let hist_ids: Vec<&str> = hist_search["data"]["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .collect();
+        assert!(
+            hist_ids.contains(&"cp1"),
+            "expected cp1 active at seq 3 in {hist_ids:?}"
+        );
+
+        // Budget and missing-target validation.
+        assert!(b.search("task1", Some(0), None, None).is_err());
+        assert!(b.search("task1", Some(8001), None, None).is_err());
+        assert!(b
+            .dispatch_tool_call("axiomem_query", json!({"kind": "search"}))
+            .is_err());
+
         let trace = client.trace(None, None, None, None).unwrap();
         assert_eq!(trace.header.head, 8);
         assert!(trace.render_pretty(TraceFormat::Full).contains("off1"));

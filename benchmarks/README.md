@@ -1,6 +1,6 @@
 # Axiomem Benchmark Suite (`axiomem-bench-v1`)
 
-> **17 pinned, SHA-256-verified dataset files across 5 tracks, with non-compensatory Hard Safety Gates and automatic baseline regression diffing.**
+> **18 pinned, SHA-256-verified dataset files across 6 tracks, with non-compensatory Hard Safety Gates and automatic baseline regression diffing.**
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Public Comparison](PUBLIC_COMPARISON.md) | [Third-Party Licenses](THIRD_PARTY_NOTICES.md)
 
@@ -24,7 +24,7 @@ Every change to Axiomem's ontology rules, RDF/RO-Crate adapters, storage engine,
 
 ---
 
-## Dataset Inventory (17 Files, ~360 KB Total)
+## Dataset Inventory (18 Files)
 
 | Track | Dataset | Origin | License | What It Tests |
 | --- | --- | --- | --- | --- |
@@ -40,8 +40,9 @@ Every change to Axiomem's ontology rules, RDF/RO-Crate adapters, storage engine,
 | **4. Handoff** | `cpython-132888` *(new runnable fixture)* | Public metadata from CPython `#132888` / `#144248` / `#161633` | `MIT` | 3-slice multi-month backport lifecycle verifying premature advisory block, CI gate, and `merge ≠ release`. |
 | **4. Handoff** | `multi-agent-memory-ops` *(NEW)* | Axiomem-authored | `MIT` | 12 deterministic scenarios (handoff freeze, crash takeover, version replacement, same-hash `basisChanged`, citation anti-inflation, counterexample veto, bi-horizon isolation, scoped `adopt` invalidation, 16-way idempotent retry, stale-head race, role spoofing, missing-evidence abstention). |
 | **5. Invariants** | `dag_4node_exhaustive` + `release`/`research` | Built-in exhaustive oracle | `MIT` | `65,536` DAG judgments + `972` release snapshots + `968` research snapshots vs independent non-Datalog oracles. |
+| **6. Retrieval** | `correlated-collab-stream-v1` *(NEW in v0.2.0)* | Axiomem-authored | `MIT` | `60`-event correlated multi-agent stream (`53` active / `7` superseded or retired, `17` active `cache_sharding` entries exercising Fano `n_max=12`, `22` near-duplicate checkpoints, `12` queries across 4 categories + `4` Stage II expansion cases). |
 
-> **Scope note:** Dataset inputs in Tracks 1–3 are real public open-source artifacts; governance roles, reviews, and withdrawals layered onto them are synthetic controls verifying Axiomem's rules engine. This suite does **not** report official `AutoOntologyBench` or LLM-prompting leaderboard scores.
+> **Scope note:** Dataset inputs in Tracks 1–3 are real public open-source artifacts; governance roles, reviews, and withdrawals layered onto them are synthetic controls verifying Axiomem's rules engine. Track 6 evaluates zero-LLM deterministic `xMemory`-adapted retrieval (`axiomem-retrieval`). This suite does **not** report official `AutoOntologyBench` or LLM-prompting leaderboard scores.
 
 ---
 
