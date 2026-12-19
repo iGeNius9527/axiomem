@@ -1,0 +1,270 @@
+{
+    "@context": "https://w3id.org/ro/crate/1.1/context",
+    "@graph": [
+        {
+            "@id": "./",
+            "@type": "Dataset",
+            "author": [
+                {
+                    "@id": "https://orcid.org/0000-0001-7956-4498"
+                }
+            ],
+            "datePublished": "2025-02-16",
+            "description": "This dataset contains details of periodical titles and issues submitted to the Trove through the NLA's National edeposit scheme. It includes CSV-formatted lists of titles and issues, and an SQLite database created for use with Datasette-Lite.",
+            "distribution": {
+                "@id": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/archive/refs/heads/main.zip"
+            },
+            "hasPart": [
+                {
+                    "@id": "https://github.com/GLAM-Workbench/trove-journals/blob/master/harvest-ned-periodicals.ipynb"
+                },
+                {
+                    "@id": "ned-periodicals.csv"
+                },
+                {
+                    "@id": "ned-periodical-issues.csv"
+                },
+                {
+                    "@id": "ned-periodicals.db"
+                },
+                {
+                    "@id": "ned-periodicals-schema.json"
+                },
+                {
+                    "@id": "ned-periodical-issues-schema.json"
+                }
+            ],
+            "isBasedOn": {
+                "@id": "https://github.com/GLAM-Workbench/trove-journals/"
+            },
+            "license": {
+                "@id": "https://spdx.org/licenses/MIT"
+            },
+            "mainEntityOfPage": {
+                "@id": "https://glam-workbench.net/trove-journals/trove-ned-periodicals-data/"
+            },
+            "name": "trove-ned-periodicals-data",
+            "url": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data",
+            "workExample": [
+                {
+                    "@id": "https://glam-workbench.net/datasette-lite/?url=https://github.com/GLAM-Workbench/trove-ned-periodicals-data/blob/main/ned-periodicals.db&install=datasette-json-html&install=datasette-template-sql&metadata=https://github.com/GLAM-Workbench/trove-ned-periodicals-data/blob/main/metadata.json"
+                }
+            ]
+        },
+        {
+            "@id": "ro-crate-metadata.json",
+            "@type": "CreativeWork",
+            "about": {
+                "@id": "./"
+            },
+            "conformsTo": {
+                "@id": "https://w3id.org/ro/crate/1.1"
+            },
+            "license": {
+                "@id": "https://creativecommons.org/publicdomain/zero/1.0/"
+            }
+        },
+        {
+            "@id": "https://github.com/GLAM-Workbench/trove-journals/blob/master/harvest-ned-periodicals.ipynb",
+            "@type": [
+                "File",
+                "SoftwareSourceCode"
+            ],
+            "author": [
+                {
+                    "@id": "https://orcid.org/0000-0001-7956-4498"
+                }
+            ],
+            "category": "Harvesting metadata",
+            "codeRepository": "https://github.com/GLAM-Workbench/trove-journals/",
+            "conformsTo": {
+                "@id": "https://purl.archive.org/textcommons/profile#Notebook"
+            },
+            "description": "This notebook harvests details of periodicals submitted to Trove through the National edeposit scheme (NED). It creates two datasets, one containing details of the periodical titles, and the other listing all the available issues.\n\nThere are two main harvesting steps. The first is to search for periodicals using the API's /result endpoint using the following parameters:\n\n* `q` set to `\"nla.obj\" nuc:\"ANL:NED\"`\n* `format` facet to `Periodical`\n* and `l-availability` set to `y`\n\nThe work records returned by this search are unpacked, and individual versions saved to make sure we get everything. Once this is complete, any duplicate records are merged.\n\nThe second step harvests details of issues by extracting a list of issues for each title from the collection viewer. It then supplements the issue metadata by extracting information for each issue from the journal viewer.",
+            "encodingFormat": "application/x-ipynb+json",
+            "mainEntityOfPage": {
+                "@id": "https://glam-workbench.net/trove-journals/harvest-ned-periodicals/"
+            },
+            "name": "Harvest details of periodicals submitted to Trove through the National edeposit scheme (NED)",
+            "position": 4,
+            "programmingLanguage": {
+                "@id": "https://www.python.org/downloads/release/python-31012/"
+            },
+            "url": "https://github.com/GLAM-Workbench/trove-journals/blob/master/harvest-ned-periodicals.ipynb",
+            "workExample": []
+        },
+        {
+            "@id": "ned-periodicals.csv",
+            "@type": [
+                "File",
+                "Dataset"
+            ],
+            "conformsTo": {
+                "@id": "ned-periodicals-schema.json"
+            },
+            "contentSize": 5175025,
+            "dateModified": "2025-02-16",
+            "encodingFormat": "text/csv",
+            "name": "ned-periodicals.csv",
+            "sdDatePublished": "2024-04-10",
+            "size": 8573,
+            "url": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/raw/main/ned-periodicals.csv"
+        },
+        {
+            "@id": "ned-periodical-issues.csv",
+            "@type": [
+                "File",
+                "Dataset"
+            ],
+            "conformsTo": {
+                "@id": "ned-periodical-issues-schema.json"
+            },
+            "contentSize": 45794377,
+            "dateModified": "2025-02-16",
+            "encodingFormat": "text/csv",
+            "name": "ned-periodical-issues.csv",
+            "sdDatePublished": "2024-04-10",
+            "size": 179512,
+            "url": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/raw/main/ned-periodical-issues.csv"
+        },
+        {
+            "@id": "ned-periodicals.db",
+            "@type": [
+                "File",
+                "Dataset"
+            ],
+            "contentSize": 65368064,
+            "dateModified": "2025-02-16",
+            "description": "This SQLite database contains data relating to digitised periodical titles and issues from Trove. It was created for use with Datasette-Lite. There is a foreign key link between the issues and the titles, making it easy to find the issues from any title. Some extra columns have been added to include thumbnails and download links.",
+            "name": "ned-periodicals.db",
+            "sdDatePublished": "2024-04-10",
+            "url": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/raw/main/ned-periodicals.db"
+        },
+        {
+            "@id": "ned-periodicals-schema.json",
+            "@type": [
+                "File"
+            ],
+            "conformsTo": {
+                "@id": "https://specs.frictionlessdata.io/table-schema/"
+            },
+            "encodingFormat": "application/json",
+            "name": "Frictionless Table Schema for ned-periodicals.csv dataset",
+            "url": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/raw/main/ned-periodicals-schema.json"
+        },
+        {
+            "@id": "ned-periodical-issues-schema.json",
+            "@type": [
+                "File"
+            ],
+            "conformsTo": {
+                "@id": "https://specs.frictionlessdata.io/table-schema/"
+            },
+            "encodingFormat": "application/json",
+            "name": "Frictionless Table Schema for ned-periodical-issues.csv dataset",
+            "url": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/raw/main/ned-periodical-issues-schema.json"
+        },
+        {
+            "@id": "https://orcid.org/0000-0001-7956-4498",
+            "@type": "Person",
+            "mainEntityOfPage": "https://timsherratt.au",
+            "name": "Sherratt, Tim",
+            "orcid": "https://orcid.org/0000-0001-7956-4498"
+        },
+        {
+            "@id": "https://github.com/GLAM-Workbench/trove-journals/",
+            "@type": "Dataset",
+            "name": "trove-journals",
+            "url": "https://github.com/GLAM-Workbench/trove-journals/"
+        },
+        {
+            "@id": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/archive/refs/heads/main.zip",
+            "@type": "DataDownload",
+            "name": "Download repository as zip",
+            "url": "https://github.com/GLAM-Workbench/trove-ned-periodicals-data/archive/refs/heads/main.zip"
+        },
+        {
+            "@id": "https://spdx.org/licenses/MIT",
+            "@type": "CreativeWork",
+            "name": "MIT License",
+            "url": "https://spdx.org/licenses/MIT.html"
+        },
+        {
+            "@id": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "@type": "CreativeWork",
+            "name": "CC0 Public Domain Dedication",
+            "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+        },
+        {
+            "@id": "http://rightsstatements.org/vocab/NKC/1.0/",
+            "@type": "CreativeWork",
+            "description": "The organization that has made the Item available reasonably believes that the Item is not restricted by copyright or related rights, but a conclusive determination could not be made.",
+            "name": "No Known Copyright",
+            "url": "http://rightsstatements.org/vocab/NKC/1.0/"
+        },
+        {
+            "@id": "http://rightsstatements.org/vocab/CNE/1.0/",
+            "@type": "CreativeWork",
+            "description": "The copyright and related rights status of this Item has not been evaluated.",
+            "name": "Copyright Not Evaluated",
+            "url": "http://rightsstatements.org/vocab/CNE/1.0/"
+        },
+        {
+            "@id": "https://www.python.org/downloads/release/python-31012/",
+            "@type": [
+                "ComputerLanguage",
+                "SoftwareApplication"
+            ],
+            "name": "Python 3.10.12",
+            "url": "https://www.python.org/downloads/release/python-31012/",
+            "version": "3.10.12"
+        },
+        {
+            "@id": "https://glam-workbench.net/trove-journals/harvest-ned-periodicals/",
+            "@type": "CreativeWork",
+            "isPartOf": {
+                "@id": "https://glam-workbench.net"
+            },
+            "name": "Harvest details of periodicals submitted to Trove through the National edeposit scheme (NED)",
+            "url": "https://glam-workbench.net/trove-journals/harvest-ned-periodicals/"
+        },
+        {
+            "@id": "#harvest-ned-periodicals_run_0",
+            "@type": "CreateAction",
+            "actionStatus": {
+                "@id": "http://schema.org/CompletedActionStatus"
+            },
+            "endDate": "2025-02-16",
+            "instrument": {
+                "@id": "https://github.com/GLAM-Workbench/trove-journals/blob/master/harvest-ned-periodicals.ipynb"
+            },
+            "name": "Run of notebook: harvest-ned-periodicals.ipynb",
+            "result": [
+                {
+                    "@id": "ned-periodicals.csv"
+                },
+                {
+                    "@id": "ned-periodical-issues.csv"
+                },
+                {
+                    "@id": "ned-periodicals.db"
+                }
+            ]
+        },
+        {
+            "@id": "https://glam-workbench.net/trove-journals/trove-ned-periodicals-data/",
+            "@type": "CreativeWork",
+            "isPartOf": {
+                "@id": "https://glam-workbench.net"
+            },
+            "name": "Details of periodicals submitted to Trove through the National edeposit scheme (NED)",
+            "url": "https://glam-workbench.net/trove-journals/trove-ned-periodicals-data/"
+        },
+        {
+            "@id": "https://glam-workbench.net/datasette-lite/?url=https://github.com/GLAM-Workbench/trove-ned-periodicals-data/blob/main/ned-periodicals.db&install=datasette-json-html&install=datasette-template-sql&metadata=https://github.com/GLAM-Workbench/trove-ned-periodicals-data/blob/main/metadata.json",
+            "@type": "CreativeWork",
+            "name": "Explore in Datasette",
+            "url": "https://glam-workbench.net/datasette-lite/?url=https://github.com/GLAM-Workbench/trove-ned-periodicals-data/blob/main/ned-periodicals.db&install=datasette-json-html&install=datasette-template-sql&metadata=https://github.com/GLAM-Workbench/trove-ned-periodicals-data/blob/main/metadata.json"
+        }
+    ]
+}

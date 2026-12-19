@@ -15,6 +15,7 @@ path = "src/main.rs"
 axiomem-ontology.workspace = true
 axiomem-core.workspace = true
 axiomem-sdk.workspace = true
+axiomem-bench.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

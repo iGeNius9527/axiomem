@@ -1,0 +1,496 @@
+{
+    "@context": "https://w3id.org/ro/crate/1.1/context",
+    "@graph": [
+        {
+            "@id": "./",
+            "@type": "Dataset",
+            "conformsTo": [
+                {
+                    "@id": "https://w3id.org/ro/wfrun/process/0.1"
+                },
+                {
+                    "@id": "https://w3id.org/ro/wfrun/workflow/0.1"
+                },
+                {
+                    "@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.0"
+                }
+            ],
+            "creator": [
+                {
+                    "@id": "https://orcid.org/0000-0003-0606-2512"
+                },
+                {
+                    "@id": "https://orcid.org/0000-0003-2941-5499"
+                },
+                {
+                    "@id": "https://orcid.org/0000-0002-8291-8071"
+                }
+            ],
+            "datePublished": "2023-11-06T11:50:01+00:00",
+            "description": "Hypermatrix size 2x2 blocks, block size 2x2 elements",
+            "hasPart": [
+                {
+                    "@id": "application_sources/matmul_directory.py"
+                },
+                {
+                    "@id": "complete_graph.svg"
+                },
+                {
+                    "@id": "App_Profile.json"
+                },
+                {
+                    "@id": "compss_submission_command_line.txt"
+                },
+                {
+                    "@id": "ro-crate-info.yaml"
+                },
+                {
+                    "@id": "application_sources/matmul_tasks.py"
+                },
+                {
+                    "@id": "dataset/inputs/A/A.0.0"
+                },
+                {
+                    "@id": "dataset/inputs/A/A.0.1"
+                },
+                {
+                    "@id": "dataset/inputs/A/A.1.0"
+                },
+                {
+                    "@id": "dataset/inputs/A/A.1.1"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.0.0"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.0.1"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.1.0"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.1.1"
+                },
+                {
+                    "@id": "dataset/inputs/"
+                },
+                {
+                    "@id": "dataset/C.0.0"
+                },
+                {
+                    "@id": "dataset/C.0.1"
+                },
+                {
+                    "@id": "dataset/C.1.0"
+                },
+                {
+                    "@id": "dataset/C.1.1"
+                }
+            ],
+            "license": "Apache-2.0",
+            "mainEntity": {
+                "@id": "application_sources/matmul_directory.py"
+            },
+            "mentions": {
+                "@id": "#COMPSs_Workflow_Run_Crate_bsccs742.int.bsc.es_78fb0b3a-55c7-40af-ac60-35a591a39cd3"
+            },
+            "name": "COMPSs Matrix Multiplication, out-of-core using files",
+            "publisher": [
+                {
+                    "@id": "https://ror.org/05sd8tv96"
+                },
+                {
+                    "@id": "https://ror.org/01z1gye03"
+                }
+            ]
+        },
+        {
+            "@id": "ro-crate-metadata.json",
+            "@type": "CreativeWork",
+            "about": {
+                "@id": "./"
+            },
+            "conformsTo": [
+                {
+                    "@id": "https://w3id.org/ro/crate/1.1"
+                },
+                {
+                    "@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.0"
+                }
+            ]
+        },
+        {
+            "@id": "https://ror.org/05sd8tv96",
+            "@type": "Organization",
+            "name": "Barcelona Supercomputing Center"
+        },
+        {
+            "@id": "mailto:Raul.Sirvent@bsc.es",
+            "@type": "ContactPoint",
+            "contactType": "Author",
+            "email": "Raul.Sirvent@bsc.es",
+            "identifier": "Raul.Sirvent@bsc.es",
+            "url": "https://orcid.org/0000-0003-0606-2512"
+        },
+        {
+            "@id": "https://orcid.org/0000-0003-0606-2512",
+            "@type": "Person",
+            "affiliation": {
+                "@id": "https://ror.org/05sd8tv96"
+            },
+            "contactPoint": {
+                "@id": "mailto:Raul.Sirvent@bsc.es"
+            },
+            "name": "Ra\u00fcl Sirvent"
+        },
+        {
+            "@id": "mailto:Rosa.M.Badia@bsc.es",
+            "@type": "ContactPoint",
+            "contactType": "Author",
+            "email": "Rosa.M.Badia@bsc.es",
+            "identifier": "Rosa.M.Badia@bsc.es",
+            "url": "https://orcid.org/0000-0003-2941-5499"
+        },
+        {
+            "@id": "https://orcid.org/0000-0003-2941-5499",
+            "@type": "Person",
+            "affiliation": {
+                "@id": "https://ror.org/05sd8tv96"
+            },
+            "contactPoint": {
+                "@id": "mailto:Rosa.M.Badia@bsc.es"
+            },
+            "name": "Rosa M. Badia"
+        },
+        {
+            "@id": "https://ror.org/01z1gye03",
+            "@type": "Organization",
+            "name": "IRB Barcelona"
+        },
+        {
+            "@id": "mailto:adam.hospital@irbbarcelona.org",
+            "@type": "ContactPoint",
+            "contactType": "Author",
+            "email": "adam.hospital@irbbarcelona.org",
+            "identifier": "adam.hospital@irbbarcelona.org",
+            "url": "https://orcid.org/0000-0002-8291-8071"
+        },
+        {
+            "@id": "https://orcid.org/0000-0002-8291-8071",
+            "@type": "Person",
+            "affiliation": {
+                "@id": "https://ror.org/01z1gye03"
+            },
+            "contactPoint": {
+                "@id": "mailto:adam.hospital@irbbarcelona.org"
+            },
+            "name": "Adam Hospital"
+        },
+        {
+            "@id": "application_sources/matmul_directory.py",
+            "@type": [
+                "File",
+                "SoftwareSourceCode",
+                "ComputationalWorkflow"
+            ],
+            "contentSize": 2163,
+            "description": "Main file of the COMPSs workflow source files",
+            "encodingFormat": "text/plain",
+            "image": {
+                "@id": "complete_graph.svg"
+            },
+            "name": "matmul_directory.py",
+            "programmingLanguage": {
+                "@id": "#compss"
+            }
+        },
+        {
+            "@id": "#compss",
+            "@type": "ComputerLanguage",
+            "alternateName": "COMPSs",
+            "citation": "https://doi.org/10.1007/s10723-013-9272-5",
+            "name": "COMPSs Programming Model",
+            "url": "http://compss.bsc.es/",
+            "version": "3.3"
+        },
+        {
+            "@id": "https://www.nationalarchives.gov.uk/PRONOM/fmt/92",
+            "@type": "WebSite",
+            "name": "Scalable Vector Graphics"
+        },
+        {
+            "@id": "complete_graph.svg",
+            "@type": [
+                "File",
+                "ImageObject",
+                "WorkflowSketch"
+            ],
+            "about": {
+                "@id": "application_sources/matmul_directory.py"
+            },
+            "contentSize": 6346,
+            "description": "The graph diagram of the workflow, automatically generated by COMPSs runtime",
+            "encodingFormat": [
+                [
+                    "image/svg+xml",
+                    {
+                        "@id": "https://www.nationalarchives.gov.uk/PRONOM/fmt/92"
+                    }
+                ]
+            ],
+            "name": "complete_graph.svg"
+        },
+        {
+            "@id": "https://www.nationalarchives.gov.uk/PRONOM/fmt/817",
+            "@type": "WebSite",
+            "name": "JSON Data Interchange Format"
+        },
+        {
+            "@id": "App_Profile.json",
+            "@type": "File",
+            "contentSize": 244,
+            "description": "COMPSs application Tasks profile",
+            "encodingFormat": [
+                "application/json",
+                {
+                    "@id": "https://www.nationalarchives.gov.uk/PRONOM/fmt/817"
+                }
+            ],
+            "name": "App_Profile.json"
+        },
+        {
+            "@id": "compss_submission_command_line.txt",
+            "@type": "File",
+            "contentSize": 129,
+            "description": "COMPSs submission command line (runcompss / enqueue_compss), including flags and parameters passed to the application",
+            "encodingFormat": "text/plain",
+            "name": "compss_submission_command_line.txt"
+        },
+        {
+            "@id": "https://www.nationalarchives.gov.uk/PRONOM/fmt/818",
+            "@type": "WebSite",
+            "name": "YAML"
+        },
+        {
+            "@id": "ro-crate-info.yaml",
+            "@type": "File",
+            "contentSize": 845,
+            "description": "COMPSs Workflow Provenance YAML configuration file",
+            "encodingFormat": [
+                "YAML",
+                {
+                    "@id": "https://www.nationalarchives.gov.uk/PRONOM/fmt/818"
+                }
+            ],
+            "name": "ro-crate-info.yaml"
+        },
+        {
+            "@id": "application_sources/matmul_tasks.py",
+            "@type": [
+                "File",
+                "SoftwareSourceCode"
+            ],
+            "contentSize": 1721,
+            "description": "Auxiliary File",
+            "encodingFormat": "text/plain",
+            "name": "matmul_tasks.py"
+        },
+        {
+            "@id": "dataset/inputs/A/A.0.0",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "A.0.0",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/A/A.0.1",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "A.0.1",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/A/A.1.0",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "A.1.0",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/A/A.1.1",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "A.1.1",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/B/B.0.0",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "B.0.0",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/B/B.0.1",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "B.0.1",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/B/B.1.0",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "B.1.0",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/B/B.1.1",
+            "@type": "File",
+            "contentSize": 16,
+            "dateModified": "2023-11-06T11:49:14",
+            "name": "B.1.1",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/inputs/",
+            "@type": "Dataset",
+            "dateModified": "2023-11-06T11:49:14",
+            "hasPart": [
+                {
+                    "@id": "dataset/inputs/A/A.0.0"
+                },
+                {
+                    "@id": "dataset/inputs/A/A.0.1"
+                },
+                {
+                    "@id": "dataset/inputs/A/A.1.0"
+                },
+                {
+                    "@id": "dataset/inputs/A/A.1.1"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.0.0"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.0.1"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.1.0"
+                },
+                {
+                    "@id": "dataset/inputs/B/B.1.1"
+                }
+            ],
+            "name": "inputs",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/C.0.0",
+            "@type": "File",
+            "contentSize": 20,
+            "dateModified": "2023-11-06T11:49:57",
+            "name": "C.0.0",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/C.0.1",
+            "@type": "File",
+            "contentSize": 20,
+            "dateModified": "2023-11-06T11:49:57",
+            "name": "C.0.1",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/C.1.0",
+            "@type": "File",
+            "contentSize": 20,
+            "dateModified": "2023-11-06T11:49:57",
+            "name": "C.1.0",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "dataset/C.1.1",
+            "@type": "File",
+            "contentSize": 20,
+            "dateModified": "2023-11-06T11:49:57",
+            "name": "C.1.1",
+            "sdDatePublished": "2023-11-06T11:50:01+00:00"
+        },
+        {
+            "@id": "#COMPSs_Workflow_Run_Crate_bsccs742.int.bsc.es_78fb0b3a-55c7-40af-ac60-35a591a39cd3",
+            "@type": "CreateAction",
+            "actionStatus": {
+                "@id": "http://schema.org/CompletedActionStatus"
+            },
+            "agent": {
+                "@id": "https://orcid.org/0000-0003-0606-2512"
+            },
+            "description": "Darwin bsccs742.int.bsc.es 23.1.0 Darwin Kernel Version 23.1.0: Mon Oct  9 21:27:27 PDT 2023; root:xnu-10002.41.9~6/RELEASE_X86_64 x86_64 COMPSS_HOME=/Users/rsirvent/opt/COMPSs/",
+            "endTime": "2023-11-06T11:50:01+00:00",
+            "instrument": {
+                "@id": "application_sources/matmul_directory.py"
+            },
+            "name": "COMPSs matmul_directory.py execution at bsccs742.int.bsc.es",
+            "object": [
+                {
+                    "@id": "dataset/inputs/"
+                },
+                {
+                    "@id": "dataset/C.0.0"
+                },
+                {
+                    "@id": "dataset/C.0.1"
+                },
+                {
+                    "@id": "dataset/C.1.0"
+                },
+                {
+                    "@id": "dataset/C.1.1"
+                }
+            ],
+            "result": [
+                {
+                    "@id": "dataset/C.0.0"
+                },
+                {
+                    "@id": "dataset/C.0.1"
+                },
+                {
+                    "@id": "dataset/C.1.0"
+                },
+                {
+                    "@id": "dataset/C.1.1"
+                },
+                {
+                    "@id": "./"
+                }
+            ]
+        },
+        {
+            "@id": "https://w3id.org/ro/wfrun/process/0.1",
+            "@type": "CreativeWork",
+            "name": "Process Run Crate",
+            "version": "0.1"
+        },
+        {
+            "@id": "https://w3id.org/ro/wfrun/workflow/0.1",
+            "@type": "CreativeWork",
+            "name": "Workflow Run Crate",
+            "version": "0.1"
+        },
+        {
+            "@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.0",
+            "@type": "CreativeWork",
+            "name": "Workflow RO-Crate",
+            "version": "1.0"
+        }
+    ]
+}

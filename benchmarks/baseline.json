@@ -1,0 +1,375 @@
+{
+  "ablations": [
+    {
+      "axiomem_label": "datalog_closure_f1",
+      "axiomem_value": 1.0,
+      "baseline_label": "direct_only_f1",
+      "baseline_value": 0.987805,
+      "dataset": "dcmi_terms",
+      "id": "dcmi_subproperty_closure",
+      "note": "Transitive subPropertyOf recovers indirect pairs missed by direct edges",
+      "unit": "F1"
+    },
+    {
+      "axiomem_label": "role_aware_f1",
+      "axiomem_value": 1.0,
+      "baseline_label": "file_only_f1",
+      "baseline_value": 0.888889,
+      "dataset": "pycompss_matrix",
+      "id": "pycompss_collection_roles",
+      "note": "Recovers dataset/inputs/ and ./ aggregate Dataset roles omitted by File-only mapper",
+      "unit": "F1"
+    },
+    {
+      "axiomem_label": "role_aware_f1",
+      "axiomem_value": 1.0,
+      "baseline_label": "file_only_f1",
+      "baseline_value": 0.5,
+      "dataset": "galaxy_collection",
+      "id": "galaxy_collection_roles",
+      "note": "Recovers Collection and PropertyValue roles missed by File-only mapper",
+      "unit": "F1"
+    },
+    {
+      "axiomem_label": "strict_quarantine",
+      "axiomem_value": 0.0,
+      "baseline_label": "naive_cross_product",
+      "baseline_value": 4.0,
+      "dataset": "csiro_agiftcrsth",
+      "id": "csiro_174_phantom_edges",
+      "note": "Statement/174 has cardinality [2,1,2]; strict quarantine emits 0 fabricated edges",
+      "unit": "phantom_edges"
+    },
+    {
+      "axiomem_label": "ontology_lineage",
+      "axiomem_value": 1.0,
+      "baseline_label": "local_vote_only",
+      "baseline_value": 0.887344,
+      "dataset": "dag_4node_exhaustive",
+      "id": "dag_local_vs_lineage",
+      "note": "Prevents 7,383 false accepts caused by ignoring broken upstream dependencies",
+      "unit": "accuracy"
+    }
+  ],
+  "axiomem_version": "0.1.0",
+  "datasets_total": 17,
+  "datasets_verified": 17,
+  "metrics": [
+    {
+      "dataset": "dcmi_terms",
+      "id": "ontology.dcmi_terms.subclass_closure_f1",
+      "note": "direct=9 closure=11 direct_only_misses=2",
+      "passed": 11,
+      "score": 1.0,
+      "total": 11,
+      "track": "ontology"
+    },
+    {
+      "dataset": "dcmi_terms",
+      "id": "ontology.dcmi_terms.subclass_retraction_accuracy",
+      "note": "retained_via_alternate_path=0/9",
+      "passed": 9,
+      "score": 1.0,
+      "total": 9,
+      "track": "ontology"
+    },
+    {
+      "dataset": "dcmi_terms",
+      "id": "ontology.dcmi_terms.subproperty_closure_f1",
+      "note": "direct=81 closure=83 direct_only_misses=2",
+      "passed": 83,
+      "score": 1.0,
+      "total": 83,
+      "track": "ontology"
+    },
+    {
+      "dataset": "dcmi_terms",
+      "id": "ontology.dcmi_terms.subproperty_retraction_accuracy",
+      "note": "retained_via_alternate_path=31/81",
+      "passed": 81,
+      "score": 1.0,
+      "total": 81,
+      "track": "ontology"
+    },
+    {
+      "dataset": "dcmi_terms",
+      "id": "ontology.dcmi_terms.governance_replay",
+      "note": "TeamStore lifecycle replay across pass2/removeA/again/finalVote",
+      "passed": 4,
+      "score": 1.0,
+      "total": 4,
+      "track": "ontology"
+    },
+    {
+      "dataset": "w3c_prov_o",
+      "id": "ontology.w3c_prov_o.subclass_closure_f1",
+      "note": "direct=28 closure=45 direct_only_misses=17",
+      "passed": 45,
+      "score": 1.0,
+      "total": 45,
+      "track": "ontology"
+    },
+    {
+      "dataset": "w3c_prov_o",
+      "id": "ontology.w3c_prov_o.subclass_retraction_accuracy",
+      "note": "retained_via_alternate_path=0/28",
+      "passed": 28,
+      "score": 1.0,
+      "total": 28,
+      "track": "ontology"
+    },
+    {
+      "dataset": "w3c_prov_o",
+      "id": "ontology.w3c_prov_o.subproperty_closure_f1",
+      "note": "direct=41 closure=44 direct_only_misses=3",
+      "passed": 44,
+      "score": 1.0,
+      "total": 44,
+      "track": "ontology"
+    },
+    {
+      "dataset": "w3c_prov_o",
+      "id": "ontology.w3c_prov_o.subproperty_retraction_accuracy",
+      "note": "retained_via_alternate_path=0/41",
+      "passed": 41,
+      "score": 1.0,
+      "total": 41,
+      "track": "ontology"
+    },
+    {
+      "dataset": "w3c_prov_o",
+      "id": "ontology.w3c_prov_o.inverse_symmetry_f1",
+      "note": "owl:inverseOf pairs=3 symmetric=6",
+      "passed": 6,
+      "score": 1.0,
+      "total": 6,
+      "track": "ontology"
+    },
+    {
+      "dataset": "cwl_revsort",
+      "id": "provenance.cwl_revsort.dual_format_parity",
+      "note": "provn=6 crate=6 exact_parity=true",
+      "passed": 12,
+      "score": 1.0,
+      "total": 12,
+      "track": "provenance"
+    },
+    {
+      "dataset": "cwl_revsort",
+      "id": "provenance.cwl_revsort.same_origin_dedup_guard",
+      "note": "two serializations of one run cannot satisfy 2 independent roots",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "provenance"
+    },
+    {
+      "dataset": "glam_trove",
+      "id": "provenance.glam_trove.typed_output_extraction",
+      "note": "extracted=5 File outputs across triangle+current",
+      "passed": 5,
+      "score": 1.0,
+      "total": 5,
+      "track": "provenance"
+    },
+    {
+      "dataset": "glam_trove",
+      "id": "provenance.glam_trove.late_archive_isolation",
+      "note": "observations=3 (late 2025-02-12 does not overwrite 2025-02-16)",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "provenance"
+    },
+    {
+      "dataset": "glam_trove",
+      "id": "provenance.glam_trove.stale_approval_guard",
+      "note": "review targeting superseded harvest artifact rejected",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "provenance"
+    },
+    {
+      "dataset": "pycompss_matrix",
+      "id": "provenance.pycompss_matrix.action_io_f1",
+      "note": "expected_total=10 legacy_file_only=8/10",
+      "passed": 10,
+      "score": 1.0,
+      "total": 10,
+      "track": "provenance"
+    },
+    {
+      "dataset": "pycompss_matrix",
+      "id": "provenance.pycompss_matrix.role_isolation",
+      "note": "input-role approval never approves output role",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "provenance"
+    },
+    {
+      "dataset": "galaxy_collection",
+      "id": "provenance.galaxy_collection.action_io_f1",
+      "note": "expected_total=6 legacy_file_only=2/6",
+      "passed": 6,
+      "score": 1.0,
+      "total": 6,
+      "track": "provenance"
+    },
+    {
+      "dataset": "galaxy_collection",
+      "id": "provenance.galaxy_collection.role_isolation",
+      "note": "input-role approval never approves output role",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "provenance"
+    },
+    {
+      "dataset": "galaxy_collection",
+      "id": "provenance.galaxy_collection.collection_membership",
+      "note": "hasPart edges recovered across 3 Collection nodes: 7",
+      "passed": 7,
+      "score": 1.0,
+      "total": 7,
+      "track": "provenance"
+    },
+    {
+      "dataset": "snakemake_img_convert",
+      "id": "provenance.snakemake_img_convert.action_io_f1",
+      "note": "expected_total=8 legacy_file_only=8/8",
+      "passed": 8,
+      "score": 1.0,
+      "total": 8,
+      "track": "provenance"
+    },
+    {
+      "dataset": "snakemake_img_convert",
+      "id": "provenance.snakemake_img_convert.role_isolation",
+      "note": "input-role approval never approves output role",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "provenance"
+    },
+    {
+      "dataset": "nextflow_multistep",
+      "id": "provenance.nextflow_multistep.action_io_f1",
+      "note": "expected_total=19 legacy_file_only=12/19",
+      "passed": 19,
+      "score": 1.0,
+      "total": 19,
+      "track": "provenance"
+    },
+    {
+      "dataset": "nextflow_multistep",
+      "id": "provenance.nextflow_multistep.role_isolation",
+      "note": "input-role approval never approves output role",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "provenance"
+    },
+    {
+      "dataset": "csiro_agiftcrsth",
+      "id": "dirty_rdf.csiro_agiftcrsth.unbound_prefix_rejection",
+      "note": "oxttl strictly rejects files missing required @prefix declarations",
+      "passed": 3,
+      "score": 1.0,
+      "total": 3,
+      "track": "dirty_rdf"
+    },
+    {
+      "dataset": "csiro_agiftcrsth",
+      "id": "dirty_rdf.csiro_agiftcrsth.exact_iri_disambiguation",
+      "note": "crsth/ vs crs-th/ yields 0 false exact matches",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "dirty_rdf"
+    },
+    {
+      "dataset": "csiro_agiftcrsth",
+      "id": "dirty_rdf.csiro_agiftcrsth.ambiguous_statement_quarantine",
+      "note": "triples=3727 clean=408 quarantined=1",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "dirty_rdf"
+    },
+    {
+      "dataset": "csiro_agiftcrsth",
+      "id": "dirty_rdf.csiro_agiftcrsth.support_level_retraction",
+      "note": "retracting sole admitted statement removes active_link with 0 ghost edges",
+      "passed": 1,
+      "score": 1.0,
+      "total": 1,
+      "track": "dirty_rdf"
+    },
+    {
+      "dataset": "cpython_132888",
+      "id": "handoff.cpython_132888.three_slice_accuracy",
+      "note": "slice1(main merged) + slice2(CI pending) + slice3(merge != release)",
+      "passed": 3,
+      "score": 1.0,
+      "total": 3,
+      "track": "handoff"
+    },
+    {
+      "dataset": "multi_agent_memory_ops",
+      "id": "handoff.multi_agent_memory_ops.scenario_pass_rate",
+      "note": "12/12 memory, coordination, concurrency & authorization scenarios",
+      "passed": 12,
+      "score": 1.0,
+      "total": 12,
+      "track": "handoff"
+    },
+    {
+      "dataset": "dag_4node_exhaustive",
+      "id": "invariants.dag_exhaustive.accuracy",
+      "note": "64 DAGs × 256 vote combinations vs independent topological oracle",
+      "passed": 65536,
+      "score": 1.0,
+      "total": 65536,
+      "track": "invariants"
+    },
+    {
+      "dataset": "release_assurance_exhaustive",
+      "id": "invariants.release_assurance_exhaustive.accuracy",
+      "note": "exhaustive product vs direct boolean set oracle",
+      "passed": 972,
+      "score": 1.0,
+      "total": 972,
+      "track": "invariants"
+    },
+    {
+      "dataset": "research_assurance_exhaustive",
+      "id": "invariants.research_assurance_exhaustive.accuracy",
+      "note": "exhaustive product vs direct boolean set oracle",
+      "passed": 968,
+      "score": 1.0,
+      "total": 968,
+      "track": "invariants"
+    }
+  ],
+  "overall_quality_score": 1.0,
+  "perf": {
+    "dirty_rdf_track_ms": 2,
+    "handoff_track_ms": 218,
+    "invariants_track_ms": 578,
+    "ontology_track_ms": 65,
+    "provenance_track_ms": 11,
+    "total_ms": 879
+  },
+  "safety_gates": {
+    "ambiguous_statements_admitted": 0,
+    "dataset_sha256_mismatches": 0,
+    "false_accepts": 0,
+    "future_horizon_leaks": 0,
+    "ghost_edges_after_retraction": 0,
+    "unauthorized_or_stale_writes_accepted": 0
+  },
+  "schema_version": 1,
+  "suite": "axiomem-bench-v1"
+}

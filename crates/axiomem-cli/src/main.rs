@@ -5,6 +5,7 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use axiomem_bench::{compare_with_baseline, render_report, run_all_benchmarks, BenchmarkReport};
 use axiomem_core::demo::{release_scenario, research_scenario, workflow_scenario};
 use axiomem_core::{create_store, InitConfig, TeamStore, TraceFormat};
 use axiomem_sdk::AxiomemClient;
@@ -120,6 +121,33 @@ enum Commands {
         #[arg(long)]
         actor: String,
     },
+    /// Run the multi-track open-source benchmark suite and compare against a saved baseline.
+    Bench {
+        /// Directory containing MANIFEST.json and pinned benchmark datasets.
+        #[arg(long, default_value = "benchmarks/datasets")]
+        datasets: PathBuf,
+        /// Baseline scorecard JSON file used for regression diffing.
+        #[arg(long, default_value = "benchmarks/baseline.json")]
+        baseline: PathBuf,
+        /// Optional path to write the full JSON benchmark report.
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Overwrite the baseline file with the current benchmark report.
+        #[arg(long)]
+        update_baseline: bool,
+        /// Exit non-zero if any Hard Safety Gate > 0 or any metric regresses vs baseline.
+        #[arg(long)]
+        fail_on_regression: bool,
+        /// Output rendering mode.
+        #[arg(long, value_enum, default_value_t = BenchOutput::Table)]
+        format: BenchOutput,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum BenchOutput {
+    Table,
+    Json,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -161,11 +189,12 @@ enum DemoScenario {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli) {
-        Ok(Some(output)) => {
-            println!("{output}");
-            ExitCode::SUCCESS
+        Ok(outcome) => {
+            if let Some(output) = outcome.stdout {
+                println!("{output}");
+            }
+            ExitCode::from(outcome.exit_code)
         }
-        Ok(None) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("{}", json!({ "error": err }));
             ExitCode::from(2)
@@ -173,7 +202,27 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(cli: Cli) -> Result<Option<String>, String> {
+struct RunOutcome {
+    stdout: Option<String>,
+    exit_code: u8,
+}
+
+impl RunOutcome {
+    fn ok(stdout: String) -> Self {
+        Self {
+            stdout: Some(stdout),
+            exit_code: 0,
+        }
+    }
+    fn empty() -> Self {
+        Self {
+            stdout: None,
+            exit_code: 0,
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<RunOutcome, String> {
     match cli.command {
         Commands::Init { db, config } => {
             let raw =
@@ -181,7 +230,7 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
             let cfg: InitConfig =
                 serde_json::from_str(&raw).map_err(|e| format!("invalid config JSON: {e}"))?;
             create_store(&db, &cfg.title, cfg.roster, cfg.policies).map_err(|e| e.to_string())?;
-            Ok(Some(pretty(&json!({
+            Ok(RunOutcome::ok(pretty(&json!({
                 "created": db,
                 "head": 0,
             }))))
@@ -209,7 +258,7 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
                     }),
                 )
                 .map_err(|e| e.to_string())?;
-            Ok(Some(pretty(&res)))
+            Ok(RunOutcome::ok(pretty(&res)))
         }
         Commands::Update {
             db,
@@ -234,7 +283,7 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
                     }),
                 )
                 .map_err(|e| e.to_string())?;
-            Ok(Some(pretty(&res)))
+            Ok(RunOutcome::ok(pretty(&res)))
         }
         Commands::Amend {
             db,
@@ -264,7 +313,7 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
                     }),
                 )
                 .map_err(|e| e.to_string())?;
-            Ok(Some(pretty(&res)))
+            Ok(RunOutcome::ok(pretty(&res)))
         }
         Commands::Write {
             db,
@@ -281,7 +330,9 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
             let receipt = session
                 .write_raw(&event_id, expected, &op, payload)
                 .map_err(|e| e.to_string())?;
-            Ok(Some(pretty(&serde_json::to_value(receipt).unwrap())))
+            Ok(RunOutcome::ok(pretty(
+                &serde_json::to_value(receipt).unwrap(),
+            )))
         }
         Commands::Query {
             db,
@@ -299,7 +350,7 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
             let val = session
                 .query(kind.as_str(), target.as_deref(), at, known, after, limit)
                 .map_err(|e| e.to_string())?;
-            Ok(Some(pretty(&val)))
+            Ok(RunOutcome::ok(pretty(&val)))
         }
         Commands::Trace {
             db,
@@ -323,11 +374,13 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
                 TraceOutput::Timeline => report.render_pretty(TraceFormat::Timeline),
                 TraceOutput::Tree => report.render_pretty(TraceFormat::Tree),
             };
-            Ok(Some(rendered))
+            Ok(RunOutcome::ok(rendered))
         }
         Commands::Verify { db } => {
             let report = TeamStore::verify_integrity(&db).map_err(|e| e.to_string())?;
-            Ok(Some(pretty(&serde_json::to_value(report).unwrap())))
+            Ok(RunOutcome::ok(pretty(
+                &serde_json::to_value(report).unwrap(),
+            )))
         }
         Commands::Demo { db, scenario, stop } => {
             let case = match scenario {
@@ -341,7 +394,7 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
                 DemoScenario::Release => "release",
                 DemoScenario::Research => "research",
             };
-            Ok(Some(pretty(&json!({
+            Ok(RunOutcome::ok(pretty(&json!({
                 "created": db,
                 "scenario": name,
                 "head": head,
@@ -350,7 +403,62 @@ fn run(cli: Cli) -> Result<Option<String>, String> {
         }
         Commands::Mcp { db, actor } => {
             mcp::run_stdio_server(&db, &actor)?;
-            Ok(None)
+            Ok(RunOutcome::empty())
+        }
+        Commands::Bench {
+            datasets,
+            baseline,
+            output,
+            update_baseline,
+            fail_on_regression,
+            format,
+        } => {
+            let report = run_all_benchmarks(&datasets).map_err(|e| e.to_string())?;
+            let diff = if !update_baseline && baseline.is_file() {
+                let base_raw = fs::read_to_string(&baseline)
+                    .map_err(|e| format!("failed to read baseline {}: {e}", baseline.display()))?;
+                let base_report: BenchmarkReport = serde_json::from_str(&base_raw)
+                    .map_err(|e| format!("invalid baseline JSON {}: {e}", baseline.display()))?;
+                Some(compare_with_baseline(&base_report, &report))
+            } else {
+                None
+            };
+
+            let report_json = pretty(&serde_json::to_value(&report).unwrap());
+            if let Some(out_path) = output {
+                fs::write(&out_path, format!("{report_json}\n"))
+                    .map_err(|e| format!("failed to write report {}: {e}", out_path.display()))?;
+            }
+            if update_baseline {
+                if !report.safety_gates.all_zero() {
+                    return Err(
+                        "refusing to update baseline while Hard Safety Gates are non-zero".into(),
+                    );
+                }
+                if let Some(parent) = baseline.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&baseline, format!("{report_json}\n"))
+                    .map_err(|e| format!("failed to write baseline {}: {e}", baseline.display()))?;
+            }
+
+            let exit_code = match &diff {
+                Some(d) if d.should_fail(fail_on_regression) => 3,
+                None if !report.safety_gates.all_zero() => 3,
+                _ => 0,
+            };
+
+            let rendered = match format {
+                BenchOutput::Table => render_report(&report, diff.as_ref()),
+                BenchOutput::Json => pretty(&json!({
+                    "report": report,
+                    "comparison": diff,
+                })),
+            };
+            Ok(RunOutcome {
+                stdout: Some(rendered),
+                exit_code,
+            })
         }
     }
 }

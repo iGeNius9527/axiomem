@@ -1,0 +1,18 @@
+[package]
+name = "axiomem-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Reproducible multi-track benchmark suite and regression tracker for Axiomem."
+
+[dependencies]
+axiomem-ontology.workspace = true
+axiomem-core.workspace = true
+oxttl.workspace = true
+oxrdf.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true

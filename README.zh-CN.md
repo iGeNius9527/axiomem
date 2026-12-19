@@ -46,7 +46,9 @@ flowchart TD
 | `crates/axiomem-ontology` | 纯 Rust 类型化分层 Datalog 推理器与确定性 Proof DAG 解释器（`explain`）。 |
 | `crates/axiomem-core` | 本地 SQLite 只追加存储（内置 bundled SQLite）、SHA-256 哈希链、双关系图投影、领域证据保证、跨任务有范围采纳与因果 `trace` 引擎。 |
 | `crates/axiomem-sdk` | 易用的 Rust Agent SDK（`Insert` / `Update` / `Amend` / `Query`）及通用 LLM 工具 Schema 与分发器。 |
-| `crates/axiomem-cli` | `axiomem` 命令行工具（`init`、`insert`、`update`、`amend`、`write`、`query`、`trace`、`verify`、`demo` 及内置 stdio `mcp` 服务）。 |
+| `crates/axiomem-bench` | 原生 Rust 5 赛道基准评测与基线回归追踪引擎（`ontology`、`provenance`、`dirty_rdf`、`handoff`、`invariants`）。 |
+| `crates/axiomem-cli` | `axiomem` 命令行工具（`init`、`insert`、`update`、`amend`、`write`、`query`、`trace`、`verify`、`demo`、`bench` 及内置 stdio `mcp` 服务）。 |
+| `benchmarks/` | 17 份固定版本 SHA-256 校验的开源/公开测试集、[baseline.json](benchmarks/baseline.json)、许可声明与中英文说明。 |
 | `sdks/python` | 零第三方依赖的 Python 3.9+ Agent SDK，内置 OpenAI / Anthropic 工具定义与 `ToolDispatcher`。 |
 | `docs/` | 英文架构参考（[architecture.md](docs/architecture.md)）与中文使用指南（[guide.zh-CN.md](docs/guide.zh-CN.md)）。 |
 | `examples/` | 可直接复用的团队/政策配置模板与多模型交接示例脚本。 |
@@ -68,15 +70,18 @@ flowchart TD
 
 ---
 
-## 穷举不变性验证
+## 基准评测与回归追踪
 
-每次执行 `cargo test --workspace` 都会运行与 Datalog 规则完全独立的外部校验器：
+仓库内置固定版本的开源测试集（详情见 [benchmarks/README.zh-CN.md](benchmarks/README.zh-CN.md)），覆盖 **5 大赛道、17 份 SHA-256 校验数据文件**（DCMI Terms、W3C PROV-O、CWLProv/RO-Crate、GLAM Workbench、PyCOMPSs、Galaxy、Snakemake、Nextflow、CSIRO 脏 RDF、CPython `#132888` 跨月三切片、12 项多 Agent 记忆场景，以及 `65,536` DAG + `1,940` 领域穷举快照）：
 
-- **65,536 次任务可用性判定**（4 节点全部 64 种前向 DAG × 256 种评审组合 = `16,384` 个快照）：与独立拓扑裁判 **0 差异**（拦截了只看本地评审会产生的 `7,383` 次误放）。
-- **1,940 个领域证据规则快照**（研发 `972` 个 + 研究 `968` 个）：与独立布尔集合判定器相比 **0 误放、0 误阻塞、0 错判冲突**。
-- **并发与防篡改测试**：多线程同步争抢写锁、16 路并发幂等采纳重试、SQLite 只追加触发器拦截与哈希链篡改检测。
+```bash
+python3 -B benchmarks/scripts/sync_datasets.py --verify
+./target/release/axiomem bench --fail-on-regression
+```
 
-*（注：上述有限状态验证证明规则与实现严格吻合设计契约，不等同于已完成的真实 LLM 提示词对比实验或大规模生产性能测试。）*
+每次全量评测（release 构建）耗时**不足 1 秒**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 33 个指标，精确标出提升（`▲`）或退步（`▼`）所在。
+
+*（上述评测验证 Axiomem 规则、适配器、存储与交接契约，不代表 `AutoOntologyBench` 官方榜单或真实大模型提示词对比成绩。）*
 
 ---
 

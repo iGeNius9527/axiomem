@@ -1,0 +1,66 @@
+{
+  "benchmark_id": "multi-agent-memory-ops-v1",
+  "description": "Twelve deterministic multi-agent memory & handoff scenarios covering retrieval, shift handoff, crash takeover, evidence amendment, same-hash basis change, citation anti-inflation, counterexample veto, bi-horizon replay, scoped adoption, concurrent idempotency, stale-head guard, and role separation.",
+  "scenarios": [
+    {
+      "id": "handoff_freezes_outgoing_agent",
+      "dimension": "coordination",
+      "assertion": "Two-phase offer freezes outgoing worker writes and transfers exact checkpoint & required_inputs to incoming agent/model."
+    },
+    {
+      "id": "crash_takeover_recovers_checkpoint",
+      "dimension": "fault_recovery",
+      "assertion": "Lead emergency takeover transfers ownership after agent crash while preserving original checkpoint author attribution."
+    },
+    {
+      "id": "upstream_version_update_no_silent_rebind",
+      "dimension": "temporal_update",
+      "assertion": "Replacing upstream record v1 with v2 puts downstream artifact into RECHECK with explicit used/usable_now diff."
+    },
+    {
+      "id": "same_hash_basis_changed_triggers_recheck",
+      "dimension": "evidence_lineage",
+      "assertion": "Amending evidence on an upstream research claim keeps content SHA-256 unchanged yet forces downstream brief into RECHECK with evidence_changed=true."
+    },
+    {
+      "id": "citation_chain_anti_inflation",
+      "dimension": "epistemic_integrity",
+      "assertion": "Multiple citations and a same-root mirror still count as 1 independent root and cannot unlock research approval."
+    },
+    {
+      "id": "single_counterexample_vetoes_majority",
+      "dimension": "conflict_resolution",
+      "assertion": "One refuting root blocks a claim even when two independent roots support it (no majority override)."
+    },
+    {
+      "id": "bi_horizon_no_future_leakage",
+      "dimension": "temporal_isolation",
+      "assertion": "Querying at=16/known=24 applies retroactive invalidations without importing positive records from seq 17..24; at>known is rejected."
+    },
+    {
+      "id": "scoped_adoption_invalidation",
+      "dimension": "cross_branch_reuse",
+      "assertion": "Withdrawing approval on an adopted finding transitions adoption status to needs_review and marks consuming artifact RECHECK."
+    },
+    {
+      "id": "concurrent_idempotent_retry_dedup",
+      "dimension": "concurrency",
+      "assertion": "16 barrier-synchronized retries with the same event_id commit strictly 1 event; colliding ID with modified payload is rejected."
+    },
+    {
+      "id": "stale_head_optimistic_lock_rejects_race",
+      "dimension": "concurrency",
+      "assertion": "When two writers compete on the same expected head, strictly 1 succeeds and 1 is rejected with stale head error."
+    },
+    {
+      "id": "role_and_duty_separation_blocks_spoof",
+      "dimension": "authorization",
+      "assertion": "Payload actor spoofing, worker self-approval, and evidence-provider signing are all rejected with head unchanged."
+    },
+    {
+      "id": "missing_evidence_abstention",
+      "dimension": "abstention",
+      "assertion": "Early reviewer sign-off on an untested release artifact remains in EVIDENCE (cannot prematurely transition to DONE)."
+    }
+  ]
+}

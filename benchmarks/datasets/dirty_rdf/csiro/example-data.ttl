@@ -1,0 +1,69 @@
+:s1
+  a rdf:Statement ;
+  rdf:subject agift:Accommodation-services ;
+  rdf:predicate skos:closeMatch ;
+  rdf:object crsth:accommodation ;
+  dct:created "2019-04-05"^^xsd:date ;
+  loci:validFor [
+    time:hasBeginning [
+      time:inXSDDate "1901-01-01"^^xsd:date ;
+    ] ;
+  ] ;
+  loci:hadGenerationMethod m1: ;
+.
+
+:s2
+  a rdf:Statement ;
+  rdf:subject agift:Accommodation-services ;
+  rdf:predicate skos:narrowMatch ;
+  rdf:object crsth:government-accommodation-and-catering ;
+  dct:created "2019-04-05"^^xsd:date ;
+  loci:validFor [
+    time:hasBeginning [
+      time:inXSDDate "1901-01-01"^^xsd:date ;
+    ] ;
+  ] ;
+  loci:hadGenerationMethod m1: ;
+.
+
+:s3
+  a rdf:Statement ;
+  rdf:subject agift:Accommodation-services ;
+  rdf:predicate skos:narrowMatch ;
+  rdf:object crsth:migrant-accommodation ;
+  dct:created "2019-04-05"^^xsd:date ;
+  loci:validFor [
+    time:hasBeginning [
+      time:inXSDDate "1901-01-01"^^xsd:date ;
+    ] ;
+  ] ;
+  loci:hadGenerationMethod m1: ;
+.
+
+:s4
+  a rdf:Statement ;
+  rdf:subject agift:Administrative-decision-appeal ;
+  rdf:predicate skos:broadMatch ;
+  rdf:object crsth:administrative-law ;
+  dct:created "2019-04-05"^^xsd:date ;
+  loci:validFor [
+    time:hasBeginning [
+      time:inXSDDate "1901-01-01"^^xsd:date ;
+    ] ;
+  ] ;
+  loci:hadGenerationMethod m1: ;
+.
+
+:s5
+  a rdf:Statement ;
+  rdf:subject agift:Administrative-law ;
+  rdf:predicate skos:exactMatch ;
+  rdf:object crsth:administrative-law ;
+  dct:created "2019-04-05"^^xsd:date ;
+  loci:validFor [
+    time:hasBeginning [
+      time:inXSDDate "1901-01-01"^^xsd:date ;
+    ] ;
+  ] ;
+  loci:hadGenerationMethod m1: ;
+.

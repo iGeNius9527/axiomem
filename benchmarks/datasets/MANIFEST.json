@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "suite": "axiomem-bench-v1",
+  "files": [
+    {
+      "path": "ontology/dcmi/dublin_core_terms.ttl",
+      "track": "ontology",
+      "dataset": "dcmi-terms",
+      "bytes": 47834,
+      "sha256": "13df401072dd7015bf9d75162f3e41c8138075304b7b9cc1aa1e9c16db976797",
+      "source_url": "https://www.dublincore.org/specifications/dublin-core/dcmi-terms/dublin_core_terms.ttl",
+      "pinned_revision": "dcmi-terms-official",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "path": "ontology/w3c_prov_o/prov-o.ttl",
+      "track": "ontology",
+      "dataset": "w3c-prov-o",
+      "bytes": 68795,
+      "sha256": "7d203989f67b38bca572253942acc5a1bf24ce3ccfece16f072dcb4be2b79a96",
+      "source_url": "https://www.w3.org/ns/prov-o.ttl",
+      "pinned_revision": "REC-prov-o-20130430",
+      "license": "W3C-20150513"
+    },
+    {
+      "path": "provenance/cwl_revsort/primary.cwlprov.provn",
+      "track": "provenance",
+      "dataset": "cwl-revsort",
+      "bytes": 6942,
+      "sha256": "1c6c449eef8543d951fe5d7505cc267c994056f335e18b92561ddf9fb2a0a368",
+      "source_url": "https://raw.githubusercontent.com/ResearchObject/runcrate/e0da7976dfc711376d84d6dcb78e48a98c306814/tests/data/revsort-run-1/metadata/provenance/primary.cwlprov.provn",
+      "pinned_revision": "e0da7976dfc711376d84d6dcb78e48a98c306814",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "provenance/cwl_revsort/ro-crate-metadata.json",
+      "track": "provenance",
+      "dataset": "cwl-revsort",
+      "bytes": 9554,
+      "sha256": "17dbccb6b8efe8a015b3fdc8d2f2da0c332aa09ebf8fc58e3eeae93577be5124",
+      "source_url": "https://www.researchobject.org/workflow-run-crate/profiles/0.5/provenance_run_crate/example3/ro-crate-metadata.json",
+      "pinned_revision": "workflow-run-crate-0.5-example3",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "provenance/glam/triangle.json",
+      "track": "provenance",
+      "dataset": "glam-trove",
+      "bytes": 9807,
+      "sha256": "5cdaec1e1a47e2a0e45343d3f6353adab2112f4f3583c1e08678c62f801f9ce8",
+      "source_url": "https://raw.githubusercontent.com/GLAM-Workbench/trove-ned-periodicals/0610865/ro-crate-metadata.json",
+      "pinned_revision": "0610865",
+      "license": "MIT"
+    },
+    {
+      "path": "provenance/glam/current.json",
+      "track": "provenance",
+      "dataset": "glam-trove",
+      "bytes": 12704,
+      "sha256": "2a02135169d26f5097db2da86d75b805cb2d211b376c3fae892cb04c339bae29",
+      "source_url": "https://raw.githubusercontent.com/GLAM-Workbench/trove-ned-periodicals-data/aca35d8/ro-crate-metadata.json",
+      "pinned_revision": "aca35d8",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "path": "provenance/glam/archive.json",
+      "track": "provenance",
+      "dataset": "glam-trove",
+      "bytes": 12704,
+      "sha256": "251cffb8a9186ce992360ad88fa7c3dd6ba5108759446b9128e4f9a3cb1bde99",
+      "source_url": "https://raw.githubusercontent.com/GLAM-Workbench/trove-ned-periodicals-data/21ffdab/ro-crate-metadata.json",
+      "pinned_revision": "21ffdab",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "path": "provenance/pycompss/matrix_provenance.json",
+      "track": "provenance",
+      "dataset": "pycompss-matrix",
+      "bytes": 16115,
+      "sha256": "80933ca346f916ce74c299de9b7ec3db9f5649bcb7f6b581735a3b54e7bdae27",
+      "source_url": "https://compss-doc.readthedocs.io/en/3.3/Sections/05_Tools/04_Workflow_Provenance.html",
+      "pinned_revision": "pycompss-3.3-docs",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "provenance/galaxy/ro-crate-metadata.json",
+      "track": "provenance",
+      "dataset": "galaxy-collection",
+      "bytes": 15485,
+      "sha256": "fc4e7e3d8af466873164779ab9b5b7e93a17757ff65fcf3491d88e3995ff530c",
+      "source_url": "https://raw.githubusercontent.com/ResearchObject/workflow-run-crate/3bd2018b6046cece07d0327fb02d35cf5fd30653/docs/examples/draft/galaxy-collection-wf-crate/ro-crate-metadata.json",
+      "pinned_revision": "3bd2018b6046cece07d0327fb02d35cf5fd30653",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "provenance/snakemake/ro-crate-metadata.json",
+      "track": "provenance",
+      "dataset": "snakemake-img-convert",
+      "bytes": 6369,
+      "sha256": "803b9554dcea5c312e66df0f64c09a5c415836c2a9ee9a4eba654ca080f5bc75",
+      "source_url": "https://raw.githubusercontent.com/ResearchObject/workflow-run-crate/3bd2018b6046cece07d0327fb02d35cf5fd30653/docs/examples/snakemake/crcc-img-convert/fair-crcc-img-convert-run/ro-crate-metadata.json",
+      "pinned_revision": "3bd2018b6046cece07d0327fb02d35cf5fd30653",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "provenance/nextflow/ro-crate-metadata.json",
+      "track": "provenance",
+      "dataset": "nextflow-multistep",
+      "bytes": 13940,
+      "sha256": "528f7b6e4ce4adb71c4cfa4f02cfabdd9415de40617f9f637894e03cd41fe514",
+      "source_url": "https://raw.githubusercontent.com/ResearchObject/workflow-run-crate/3bd2018b6046cece07d0327fb02d35cf5fd30653/docs/examples/draft/nf-prov-test-run-1/ro-crate-metadata.json",
+      "pinned_revision": "3bd2018b6046cece07d0327fb02d35cf5fd30653",
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "dirty_rdf/csiro/header.ttl",
+      "track": "dirty_rdf",
+      "dataset": "csiro-agiftcrsth",
+      "bytes": 2849,
+      "sha256": "df38643a0b91a7a166210391718bf1d1240904aea4cd8eda29f526351d30792f",
+      "source_url": "https://raw.githubusercontent.com/CSIRO-enviro-informatics/agiftcrsth-linkset/5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d/header.ttl",
+      "pinned_revision": "5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "path": "dirty_rdf/csiro/example-data-unreified.ttl",
+      "track": "dirty_rdf",
+      "dataset": "csiro-agiftcrsth",
+      "bytes": 554,
+      "sha256": "f70336cbfe4909057f4056e6860b9a68231f903f38613c28ce170fe0f6c32a40",
+      "source_url": "https://raw.githubusercontent.com/CSIRO-enviro-informatics/agiftcrsth-linkset/5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d/example-data-unreified.ttl",
+      "pinned_revision": "5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "path": "dirty_rdf/csiro/example-data.ttl",
+      "track": "dirty_rdf",
+      "dataset": "csiro-agiftcrsth",
+      "bytes": 1622,
+      "sha256": "9db94cb03622df25c470a7d513b8cbdedfb1d443b8d1cc939907bf41f8e8b0d7",
+      "source_url": "https://raw.githubusercontent.com/CSIRO-enviro-informatics/agiftcrsth-linkset/5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d/example-data.ttl",
+      "pinned_revision": "5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "path": "dirty_rdf/csiro/data.ttl",
+      "track": "dirty_rdf",
+      "dataset": "csiro-agiftcrsth",
+      "bytes": 129577,
+      "sha256": "c9132f228d315fb95b413a1df54808cf82475f11ae49c2ab1cd02067304dcc3c",
+      "source_url": "https://raw.githubusercontent.com/CSIRO-enviro-informatics/agiftcrsth-linkset/5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d/data.ttl",
+      "pinned_revision": "5d5e68f356ae4a0b38a3640b560fbc0bc51ac48d",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "path": "handoff/cpython_132888_timeline.json",
+      "track": "handoff",
+      "dataset": "cpython-132888",
+      "bytes": 3353,
+      "sha256": "c96f90a1b107e97276da98fcc9df423ecf02bd421e7884bf850bf9c304a2fc32",
+      "source_url": "https://github.com/python/cpython/issues/132888",
+      "pinned_revision": "issue-132888/pr-144248/pr-161633",
+      "license": "MIT"
+    },
+    {
+      "path": "handoff/multi_agent_memory_ops.json",
+      "track": "handoff",
+      "dataset": "multi-agent-memory-ops",
+      "bytes": 3287,
+      "sha256": "7886ff377f036707d2a9ad6acf2d2ffbcd7f5b2003d513bfcfcb13dde62c3b00",
+      "source_url": "https://github.com/iGeNius9527/axiomem",
+      "pinned_revision": "axiomem-v0.1.0",
+      "license": "MIT"
+    }
+  ]
+}

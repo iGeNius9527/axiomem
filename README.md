@@ -46,7 +46,9 @@ flowchart TD
 | `crates/axiomem-ontology` | Pure-Rust typed, stratified Datalog reasoner with deterministic Proof DAG explanations (`explain`). |
 | `crates/axiomem-core` | Local SQLite append-only store (`rusqlite` bundled), SHA-256 hash chain, dual-graph projection, domain assurance, scoped adoption, and causal `trace` engine. |
 | `crates/axiomem-sdk` | Ergonomic Rust Agent SDK (`Insert` / `Update` / `Amend` / `Query`) + universal LLM tool JSON Schemas & dispatcher. |
-| `crates/axiomem-cli` | `axiomem` binary (`init`, `insert`, `update`, `amend`, `write`, `query`, `trace`, `verify`, `demo`, and built-in stdio `mcp` server). |
+| `crates/axiomem-bench` | Native Rust 5-track benchmark & regression-tracking engine (`ontology`, `provenance`, `dirty_rdf`, `handoff`, `invariants`). |
+| `crates/axiomem-cli` | `axiomem` binary (`init`, `insert`, `update`, `amend`, `write`, `query`, `trace`, `verify`, `demo`, `bench`, and built-in stdio `mcp` server). |
+| `benchmarks/` | 17 pinned, SHA-256-verified open-source datasets, [baseline.json](benchmarks/baseline.json), license notices, and bilingual guides. |
 | `sdks/python` | Zero-dependency Python 3.9+ Agent SDK with OpenAI / Anthropic tool schemas and `ToolDispatcher`. |
 | `docs/` | Deep technical reference ([architecture.md](docs/architecture.md)) and Chinese guide ([guide.zh-CN.md](docs/guide.zh-CN.md)). |
 | `examples/` | Ready-to-use team/policy configs and end-to-end multi-model handoff script. |
@@ -68,15 +70,18 @@ flowchart TD
 
 ---
 
-## Verified Invariants
+## Benchmarks & Regression Tracking
 
-Every `cargo test --workspace` run executes exhaustive finite-model checks against independent non-Datalog oracles:
+Axiomem ships a stable, SHA-256-pinned benchmark suite ([benchmarks/README.md](benchmarks/README.md)) covering **17 datasets across 5 tracks** (DCMI Terms, W3C PROV-O, CWLProv/RO-Crate, GLAM Workbench, PyCOMPSs, Galaxy, Snakemake, Nextflow, CSIRO dirty RDF, CPython `#132888` 3-slice timeline, 12 multi-agent memory scenarios, and exhaustive `65,536` DAG + `1,940` domain checks):
 
-- **65,536 task usability judgments** across all 64 forward 4-node DAGs × 256 review combinations (`16,384` snapshots): **0 discrepancies** (`local_only_errors = 7,383` prevented by transitive lineage propagation).
-- **1,940 domain assurance snapshots** (`972` engineering release + `968` research evidence) against direct boolean set oracles: **0 false accepts, 0 false blocks, 0 wrong conflict flags**.
-- **Concurrency & tamper tests**: `Barrier`-synchronized racing writes, 16-way concurrent idempotent adoption retries, SQLite immutability trigger enforcement, and direct hash-chain tamper detection.
+```bash
+python3 -B benchmarks/scripts/sync_datasets.py --verify
+./target/release/axiomem bench --fail-on-regression
+```
 
-*(These exhaustive checks verify the compiled rule semantics over finite states; they do not claim benchmark superiority over alternative LLM prompting strategies or production scale.)*
+Every run executes in under **1 second** (release build), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all 33 metrics against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`).
+
+*(These checks validate Axiomem's rules, adapters, storage, and handoff contracts; they do not claim official `AutoOntologyBench` or LLM-prompting leaderboard scores.)*
 
 ---
 

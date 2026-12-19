@@ -1,0 +1,65 @@
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix loci: <http://linked.data.gov.au/def/loci#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sdo: <https://schema.org/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix time: <http://www.w3.org/2006/time#> .
+@prefix void: <http://rdfs.org/ns/void#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+@prefix : <http://linked.data.gov.au/dataset/agiftcrsth/statement/> .
+@prefix method: <http://linked.data.gov.au/dataset/agiftcrsth/method> .
+@prefix nick: <http://linked.data.gov.au/dataset/agiftcrsth/nick> .
+
+@prefix agift: <https://data.naa.gov.au/def/agift/> .
+@prefix crsth: <http://linked.data.gov.au/def/crs-th/> .
+
+
+<http://linked.data.gov.au/dataset/agiftcrsth>
+  a loci:Linkset ;
+  dct:title "AGIFT CRS Thesaurus Linkset" ;
+  dct:description """This Linkset contains [SKOS mapping properties](https://www.w3.org/TR/skos-reference/#mapping)
+between Concepts in the [AGIFT](http://data.naa.gov.au/def/agift) and Concepts in the [CRS Thesaurus](https://github.com/CSIRO-enviro-informatics/crsth)
+which are both vocabularies of Australian government functions.
+
+Only the following SKOS mapping properties are used as link predicates: `skos:mappingRelation`,
+`skos:closeMatch`, `skos:exactMatch`, `skos:broadMatch`, `skos:narrowMatch` and `skos:relatedMatch`."""@en ;
+  dct:publisher [
+    sdo:identifier <http://catalogue.linked.data.gov.au/org/naa> ;
+    sdo:name "National Archives of Australia" ;
+  ] ;
+  dct:creator nick: ;
+  dct:created "2019-04-05"^^xsd:date ;
+  dct:issued "2019-04-05"^^xsd:date ;
+  dct:modified "2019-07-05"^^xsd:date ;
+  void:subjectsTarget <https://data.naa.gov.au/def/agift> ;
+  void:linkPredicate skos:broadMatch , skos:closeMatch , skos:exactMatch , skos:narrowMatch , skos:relatedMatch ;
+  void:objectsTarget <http://linked.data.gov.au/def/crs-th> ;
+  prov:wasGeneratedBy _:act .
+
+_:act a prov:Activity ;
+    prov:qualifiedAssociation [
+        a prov:Association ;
+        prov:agent   nick: ;
+        prov:hadPlan method: ;
+    ] .
+
+method: a prov:Plan ;
+    rdfs:label "Scripted and manual label comparison" ;
+    prov:value <https://github.com/CSIRO-enviro-informatics/agiftcrsth-linkset/method> ;
+    rdfs:comment "The method used to create this linkset, described in text." ;
+    prov:wasAttributedTo :nick ;
+    prov:generatedAtTime "2019-04-05"^^xsd:date .
+
+nick:
+    a owl:NamedIndividual , sdo:Person ;
+    sdo:email "nicholas.car@csiro.au" ;
+    sdo:identifier <http://orcid.org/0000-0002-8742-7730> ;
+    sdo:memberOf [
+        sdo:identifier <http://catalogue.linked.data.gov.au/org/csiro> ;
+        sdo:name "CSIRO"
+    ] ;
+    sdo:name "Nicholas J. Car" .

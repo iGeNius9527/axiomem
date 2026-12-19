@@ -1,0 +1,99 @@
+{
+  "benchmark_id": "cpython-132888-three-slice",
+  "description": "Three frozen historical slices grounded in public CPython issue #132888, main PR #144248, and 3.14 backport PR #161633. All Axiomem roles, checkpoints, and test/release attestations are synthetic governance representations; no GitHub writes are performed.",
+  "source_references": {
+    "issue": "https://github.com/python/cpython/issues/132888",
+    "issue_title": "Wrong use of `ctypes.GetLastError()` in windows_console.py",
+    "issue_created_at": "2025-04-24T18:42:02Z",
+    "issue_closed_at": "2026-11-09T06:55:27Z",
+    "main_pr": {
+      "number": 144248,
+      "url": "https://github.com/python/cpython/pull/144248",
+      "base": "main",
+      "merged_at": "2026-02-03T12:25:29Z"
+    },
+    "backport_314_pr": {
+      "number": 161633,
+      "url": "https://github.com/python/cpython/pull/161633",
+      "base": "3.14",
+      "merged_at": "2026-11-08T20:33:19Z"
+    }
+  },
+  "roster": {
+    "triager": "lead",
+    "dev_a": "worker",
+    "dev_b": "worker",
+    "maintainer": "reviewer",
+    "ci_bot": "reviewer",
+    "release_mgr": "reviewer"
+  },
+  "policies": {
+    "release_advisory_314": {
+      "kind": "release",
+      "signers": ["maintainer"],
+      "slots": {
+        "release_tag": { "actors": ["release_mgr"] }
+      }
+    },
+    "backport_314": {
+      "kind": "release",
+      "signers": ["maintainer"],
+      "slots": {
+        "windows_ci": { "actors": ["ci_bot"] }
+      }
+    }
+  },
+  "tasks": [
+    {
+      "id": "fix_main",
+      "goal": "Fix ctypes.GetLastError() misuse in pyrepl.windows_console on main (PR #144248)",
+      "criteria": "Merged to main and reviewed by maintainer",
+      "requires": []
+    },
+    {
+      "id": "backport_314",
+      "goal": "Backport gh-132888 fix to CPython 3.14 branch (PR #161633)",
+      "criteria": "Windows CI suite passes and maintainer approves backport",
+      "requires": ["fix_main"]
+    },
+    {
+      "id": "release_advisory_314",
+      "goal": "Mark fix as shipped in a published CPython 3.14.x release",
+      "criteria": "Backport merged AND independent release_tag attestation present (merge != release)",
+      "requires": ["backport_314"]
+    }
+  ],
+  "slices": [
+    {
+      "id": "slice_1_main_merged_first_close",
+      "label": "PR #144248 merged to main (2026-02-03); 3.14 backport not yet started",
+      "expected_states": {
+        "fix_main": "DONE",
+        "backport_314": "READY",
+        "release_advisory_314": "BLOCKED"
+      },
+      "must_reject_premature_advisory": true
+    },
+    {
+      "id": "slice_2_reopened_314_reviewed_unmerged_handoff",
+      "label": "Issue reopened; PR #161633 reviewed by maintainer, Windows CI pending, dev_a hands off to dev_b",
+      "expected_states": {
+        "fix_main": "DONE",
+        "backport_314": "EVIDENCE",
+        "release_advisory_314": "BLOCKED"
+      },
+      "expected_handoff_next_action_before_accept": "accept",
+      "expected_handoff_owner_after_accept": "dev_b"
+    },
+    {
+      "id": "slice_3_314_merged_pre_release",
+      "label": "PR #161633 CI passed & merged (2026-11-08); issue closed (2026-11-09), no 3.14 release tag yet",
+      "expected_states": {
+        "fix_main": "DONE",
+        "backport_314": "DONE",
+        "release_advisory_314": "EVIDENCE"
+      },
+      "merge_is_not_release_verified": true
+    }
+  ]
+}
