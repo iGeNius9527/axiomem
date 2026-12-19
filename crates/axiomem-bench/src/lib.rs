@@ -7,6 +7,7 @@
 //! 4. `handoff` — CPython `#132888` 3-slice timeline & 12 multi-agent memory operations.
 //! 5. `invariants` — Exhaustive 65,536 DAG judgments & 1,940 domain assurance snapshots.
 
+pub mod fact_graph;
 pub mod manifest;
 pub mod track_dirty_rdf;
 pub mod track_handoff;

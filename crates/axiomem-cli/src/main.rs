@@ -5,7 +5,9 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use axiomem_bench::{compare_with_baseline, render_report, run_all_benchmarks, BenchmarkReport};
+use axiomem_bench::{
+    compare_with_baseline, fact_graph, render_report, run_all_benchmarks, BenchmarkReport,
+};
 use axiomem_core::demo::{release_scenario, research_scenario, workflow_scenario};
 use axiomem_core::{create_store, InitConfig, TeamStore, TraceFormat};
 use axiomem_sdk::AxiomemClient;
@@ -141,6 +143,11 @@ enum Commands {
         /// Output rendering mode.
         #[arg(long, value_enum, default_value_t = BenchOutput::Table)]
         format: BenchOutput,
+    },
+    /// Run stratified Datalog supersession and bounded multi-hop retrieval on a fact-graph JSON file.
+    QueryFacts {
+        /// Path to a JSON request file ({facts: [[seq, rel, subj, obj], ...], queries: [...]}).
+        input: PathBuf,
     },
 }
 
@@ -459,6 +466,16 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
                 stdout: Some(rendered),
                 exit_code,
             })
+        }
+        Commands::QueryFacts { input } => {
+            let raw = fs::read_to_string(&input)
+                .map_err(|e| format!("failed to read fact graph {}: {e}", input.display()))?;
+            let req: fact_graph::FactGraphRequest =
+                serde_json::from_str(&raw).map_err(|e| format!("invalid fact graph JSON: {e}"))?;
+            let resp = fact_graph::run_fact_queries(&req).map_err(|e| e.to_string())?;
+            Ok(RunOutcome::ok(
+                serde_json::to_string(&resp).map_err(|e| e.to_string())?,
+            ))
         }
     }
 }

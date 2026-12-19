@@ -2,7 +2,7 @@
 
 > **17 份固定版本、SHA-256 校验的开源/公开测试数据，覆盖 5 大赛道，采用“硬安全门禁 + 分项指标对比 + 基线自动 Diff”机制。**
 
-[English](README.md) | [简体中文](README.zh-CN.md) | [第三方数据许可](THIRD_PARTY_NOTICES.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [公开基准对比](PUBLIC_COMPARISON.zh-CN.md) | [第三方数据许可](THIRD_PARTY_NOTICES.md)
 
 ---
 

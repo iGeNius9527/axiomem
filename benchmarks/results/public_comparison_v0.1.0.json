@@ -1,0 +1,2353 @@
+{
+  "schema_version": 1,
+  "axiomem_version": "0.1.0",
+  "internal_benchmark_summary": {
+    "suite": "axiomem-bench-v1",
+    "overall_quality_score": 1.0,
+    "datasets_verified": 17,
+    "datasets_total": 17,
+    "safety_gates_all_zero": true,
+    "metrics_count": 33,
+    "perf_total_ms": 879
+  },
+  "memory_agent_bench": {
+    "dataset": "ai-hyz/MemoryAgentBench",
+    "split": "Conflict_Resolution",
+    "license": "MIT",
+    "parse_stats": {
+      "6k_mh": {
+        "source": "factconsolidation_mh_6k",
+        "context_chars": 26157,
+        "sentences": 455,
+        "parsed_facts": 455,
+        "unmatched_lines": 0,
+        "question_count": 100
+      },
+      "6k_sh": {
+        "source": "factconsolidation_sh_6k",
+        "context_chars": 26157,
+        "sentences": 455,
+        "parsed_facts": 455,
+        "unmatched_lines": 0,
+        "question_count": 100
+      },
+      "32k_mh": {
+        "source": "factconsolidation_mh_32k",
+        "context_chars": 136565,
+        "sentences": 2310,
+        "parsed_facts": 2281,
+        "unmatched_lines": 29,
+        "question_count": 100
+      },
+      "32k_sh": {
+        "source": "factconsolidation_sh_32k",
+        "context_chars": 136565,
+        "sentences": 2310,
+        "parsed_facts": 2281,
+        "unmatched_lines": 29,
+        "question_count": 100
+      },
+      "64k_mh": {
+        "source": "factconsolidation_mh_64k",
+        "context_chars": 273473,
+        "sentences": 4580,
+        "parsed_facts": 4520,
+        "unmatched_lines": 60,
+        "question_count": 100
+      },
+      "64k_sh": {
+        "source": "factconsolidation_sh_64k",
+        "context_chars": 273473,
+        "sentences": 4580,
+        "parsed_facts": 4520,
+        "unmatched_lines": 60,
+        "question_count": 100
+      },
+      "262k_mh": {
+        "source": "factconsolidation_mh_262k",
+        "context_chars": 1118123,
+        "sentences": 18332,
+        "parsed_facts": 18070,
+        "unmatched_lines": 262,
+        "question_count": 100
+      },
+      "262k_sh": {
+        "source": "factconsolidation_sh_262k",
+        "context_chars": 1118123,
+        "sentences": 18332,
+        "parsed_facts": 18070,
+        "unmatched_lines": 262,
+        "question_count": 100
+      }
+    },
+    "deterministic_800": {
+      "by_tier_hop": {
+        "6k_mh": {
+          "tier": "6k",
+          "hop": "mh",
+          "n": 100,
+          "total_facts": 455,
+          "active_facts": 294,
+          "superseded_facts": 161,
+          "reasoner_ms": 1,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 100,
+          "bm25_top5_gold_reachable": 11,
+          "bm25_top15_gold_reachable": 38,
+          "append_only_kg_gold_reachable": 100,
+          "axiomem_active_gold_reachable": 96,
+          "bm25_top5_stale_contaminated": 94,
+          "bm25_top15_stale_contaminated": 100,
+          "append_only_kg_stale_contaminated": 100,
+          "axiomem_active_stale_contaminated": 0
+        },
+        "6k_sh": {
+          "tier": "6k",
+          "hop": "sh",
+          "n": 100,
+          "total_facts": 455,
+          "active_facts": 294,
+          "superseded_facts": 161,
+          "reasoner_ms": 1,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 100,
+          "bm25_top5_gold_reachable": 100,
+          "bm25_top15_gold_reachable": 100,
+          "append_only_kg_gold_reachable": 100,
+          "axiomem_active_gold_reachable": 100,
+          "bm25_top5_stale_contaminated": 94,
+          "bm25_top15_stale_contaminated": 99,
+          "append_only_kg_stale_contaminated": 100,
+          "axiomem_active_stale_contaminated": 0
+        },
+        "32k_mh": {
+          "tier": "32k",
+          "hop": "mh",
+          "n": 100,
+          "total_facts": 2281,
+          "active_facts": 1453,
+          "superseded_facts": 828,
+          "reasoner_ms": 7,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 96,
+          "bm25_top5_gold_reachable": 6,
+          "bm25_top15_gold_reachable": 15,
+          "append_only_kg_gold_reachable": 96,
+          "axiomem_active_gold_reachable": 83,
+          "bm25_top5_stale_contaminated": 93,
+          "bm25_top15_stale_contaminated": 96,
+          "append_only_kg_stale_contaminated": 96,
+          "axiomem_active_stale_contaminated": 0
+        },
+        "32k_sh": {
+          "tier": "32k",
+          "hop": "sh",
+          "n": 100,
+          "total_facts": 2281,
+          "active_facts": 1453,
+          "superseded_facts": 828,
+          "reasoner_ms": 7,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 100,
+          "bm25_top5_gold_reachable": 100,
+          "bm25_top15_gold_reachable": 100,
+          "append_only_kg_gold_reachable": 99,
+          "axiomem_active_gold_reachable": 97,
+          "bm25_top5_stale_contaminated": 97,
+          "bm25_top15_stale_contaminated": 99,
+          "append_only_kg_stale_contaminated": 100,
+          "axiomem_active_stale_contaminated": 0
+        },
+        "64k_mh": {
+          "tier": "64k",
+          "hop": "mh",
+          "n": 100,
+          "total_facts": 4520,
+          "active_facts": 2848,
+          "superseded_facts": 1672,
+          "reasoner_ms": 14,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 99,
+          "bm25_top5_gold_reachable": 4,
+          "bm25_top15_gold_reachable": 16,
+          "append_only_kg_gold_reachable": 97,
+          "axiomem_active_gold_reachable": 88,
+          "bm25_top5_stale_contaminated": 97,
+          "bm25_top15_stale_contaminated": 99,
+          "append_only_kg_stale_contaminated": 99,
+          "axiomem_active_stale_contaminated": 0
+        },
+        "64k_sh": {
+          "tier": "64k",
+          "hop": "sh",
+          "n": 100,
+          "total_facts": 4520,
+          "active_facts": 2848,
+          "superseded_facts": 1672,
+          "reasoner_ms": 13,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 99,
+          "bm25_top5_gold_reachable": 99,
+          "bm25_top15_gold_reachable": 100,
+          "append_only_kg_gold_reachable": 98,
+          "axiomem_active_gold_reachable": 96,
+          "bm25_top5_stale_contaminated": 97,
+          "bm25_top15_stale_contaminated": 99,
+          "append_only_kg_stale_contaminated": 99,
+          "axiomem_active_stale_contaminated": 0
+        },
+        "262k_mh": {
+          "tier": "262k",
+          "hop": "mh",
+          "n": 100,
+          "total_facts": 18070,
+          "active_facts": 10930,
+          "superseded_facts": 7140,
+          "reasoner_ms": 59,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 98,
+          "bm25_top5_gold_reachable": 9,
+          "bm25_top15_gold_reachable": 13,
+          "append_only_kg_gold_reachable": 92,
+          "axiomem_active_gold_reachable": 65,
+          "bm25_top5_stale_contaminated": 99,
+          "bm25_top15_stale_contaminated": 100,
+          "append_only_kg_stale_contaminated": 98,
+          "axiomem_active_stale_contaminated": 0
+        },
+        "262k_sh": {
+          "tier": "262k",
+          "hop": "sh",
+          "n": 100,
+          "total_facts": 18070,
+          "active_facts": 10930,
+          "superseded_facts": 7140,
+          "reasoner_ms": 58,
+          "ontology_fingerprint": "da5b6a6c9a9fec1f167e11a290e8766060d61efbaad7c94963e0d00b1ea3784a",
+          "seed_matched": 99,
+          "bm25_top5_gold_reachable": 98,
+          "bm25_top15_gold_reachable": 100,
+          "append_only_kg_gold_reachable": 97,
+          "axiomem_active_gold_reachable": 94,
+          "bm25_top5_stale_contaminated": 93,
+          "bm25_top15_stale_contaminated": 98,
+          "append_only_kg_stale_contaminated": 99,
+          "axiomem_active_stale_contaminated": 0
+        }
+      },
+      "pooled": {
+        "n": 800,
+        "seed_matched": 791,
+        "bm25_top5_gold_reachable": 427,
+        "bm25_top15_gold_reachable": 482,
+        "append_only_kg_gold_reachable": 779,
+        "axiomem_active_gold_reachable": 719,
+        "bm25_top5_stale_contaminated": 764,
+        "bm25_top15_stale_contaminated": 790,
+        "append_only_kg_stale_contaminated": 791,
+        "axiomem_active_stale_contaminated": 0
+      }
+    },
+    "live_262k_flash": {
+      "model": "flash (isolated research workflow agents, batches of 5)",
+      "metric": "substring_exact_match (official MAB Conflict_Resolution metric)",
+      "by_arm": {
+        "bm25_top15": {
+          "sh": {
+            "n": 20,
+            "errors": 0,
+            "substring_em": 4,
+            "substring_em_rate": 0.2,
+            "unknown_count": 0,
+            "unknown_rate": 0.0,
+            "gold_reachable_in_context": 20,
+            "gold_reachable_rate": 1.0,
+            "mean_context_chars": 851.2,
+            "est_context_tokens": 212.8
+          },
+          "mh": {
+            "n": 20,
+            "errors": 0,
+            "substring_em": 0,
+            "substring_em_rate": 0.0,
+            "unknown_count": 18,
+            "unknown_rate": 0.9,
+            "gold_reachable_in_context": 3,
+            "gold_reachable_rate": 0.15,
+            "mean_context_chars": 917.2,
+            "est_context_tokens": 229.3
+          },
+          "combined": {
+            "n": 40,
+            "errors": 0,
+            "substring_em": 4,
+            "substring_em_rate": 0.1,
+            "unknown_count": 18,
+            "unknown_rate": 0.45,
+            "gold_reachable_in_context": 23,
+            "gold_reachable_rate": 0.575,
+            "mean_context_chars": 884.2,
+            "est_context_tokens": 221.1
+          }
+        },
+        "append_only_kg": {
+          "sh": {
+            "n": 20,
+            "errors": 0,
+            "substring_em": 19,
+            "substring_em_rate": 0.95,
+            "unknown_count": 0,
+            "unknown_rate": 0.0,
+            "gold_reachable_in_context": 20,
+            "gold_reachable_rate": 1.0,
+            "mean_context_chars": 2813.2,
+            "est_context_tokens": 703.3
+          },
+          "mh": {
+            "n": 20,
+            "errors": 0,
+            "substring_em": 9,
+            "substring_em_rate": 0.45,
+            "unknown_count": 8,
+            "unknown_rate": 0.4,
+            "gold_reachable_in_context": 17,
+            "gold_reachable_rate": 0.85,
+            "mean_context_chars": 2564.2,
+            "est_context_tokens": 641.0
+          },
+          "combined": {
+            "n": 40,
+            "errors": 0,
+            "substring_em": 28,
+            "substring_em_rate": 0.7,
+            "unknown_count": 8,
+            "unknown_rate": 0.2,
+            "gold_reachable_in_context": 37,
+            "gold_reachable_rate": 0.925,
+            "mean_context_chars": 2688.7,
+            "est_context_tokens": 672.2
+          }
+        },
+        "axiomem_active": {
+          "sh": {
+            "n": 20,
+            "errors": 0,
+            "substring_em": 19,
+            "substring_em_rate": 0.95,
+            "unknown_count": 0,
+            "unknown_rate": 0.0,
+            "gold_reachable_in_context": 19,
+            "gold_reachable_rate": 0.95,
+            "mean_context_chars": 894.5,
+            "est_context_tokens": 223.6
+          },
+          "mh": {
+            "n": 20,
+            "errors": 0,
+            "substring_em": 10,
+            "substring_em_rate": 0.5,
+            "unknown_count": 7,
+            "unknown_rate": 0.35,
+            "gold_reachable_in_context": 11,
+            "gold_reachable_rate": 0.55,
+            "mean_context_chars": 782.5,
+            "est_context_tokens": 195.6
+          },
+          "combined": {
+            "n": 40,
+            "errors": 0,
+            "substring_em": 29,
+            "substring_em_rate": 0.725,
+            "unknown_count": 7,
+            "unknown_rate": 0.175,
+            "gold_reachable_in_context": 30,
+            "gold_reachable_rate": 0.75,
+            "mean_context_chars": 838.5,
+            "est_context_tokens": 209.6
+          }
+        }
+      },
+      "per_item": [
+        {
+          "id": "262k_mh_00",
+          "hop": "mh",
+          "answers": [
+            "Philippines"
+          ],
+          "superseded_pruned": 46,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Philippines",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Philippines",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_01",
+          "hop": "mh",
+          "answers": [
+            "atheism"
+          ],
+          "superseded_pruned": 28,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "atheism",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "atheism",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_02",
+          "hop": "mh",
+          "answers": [
+            "Oceania"
+          ],
+          "superseded_pruned": 41,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Antarctica",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Antarctica",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_03",
+          "hop": "mh",
+          "answers": [
+            "Paris"
+          ],
+          "superseded_pruned": 5,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Paris",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Paris",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_04",
+          "hop": "mh",
+          "answers": [
+            "English"
+          ],
+          "superseded_pruned": 56,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_05",
+          "hop": "mh",
+          "answers": [
+            "Walloon"
+          ],
+          "superseded_pruned": 43,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Walloon",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Walloon",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_06",
+          "hop": "mh",
+          "answers": [
+            "Italian"
+          ],
+          "superseded_pruned": 1,
+          "bm25_top15": {
+            "prediction": "English",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Italian",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Italian",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_07",
+          "hop": "mh",
+          "answers": [
+            "Arabic"
+          ],
+          "superseded_pruned": 50,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Arabic",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_08",
+          "hop": "mh",
+          "answers": [
+            "University of Oxford"
+          ],
+          "superseded_pruned": 50,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_09",
+          "hop": "mh",
+          "answers": [
+            "L. L. Zamenhof"
+          ],
+          "superseded_pruned": 24,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Frank Miller",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Frank Miller",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_10",
+          "hop": "mh",
+          "answers": [
+            "Oceania"
+          ],
+          "superseded_pruned": 47,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Africa",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Africa",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_11",
+          "hop": "mh",
+          "answers": [
+            "Epworth"
+          ],
+          "superseded_pruned": 45,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_12",
+          "hop": "mh",
+          "answers": [
+            "Knoxville"
+          ],
+          "superseded_pruned": 44,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Knoxville",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Knoxville",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_13",
+          "hop": "mh",
+          "answers": [
+            "Gundam"
+          ],
+          "superseded_pruned": 55,
+          "bm25_top15": {
+            "prediction": "Hannah Montana",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Gundam",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Gundam",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_14",
+          "hop": "mh",
+          "answers": [
+            "Oceania"
+          ],
+          "superseded_pruned": 54,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Oceania",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Oceania",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_15",
+          "hop": "mh",
+          "answers": [
+            "Long Beach"
+          ],
+          "superseded_pruned": 47,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Long Beach",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Long Beach",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_16",
+          "hop": "mh",
+          "answers": [
+            "Europe"
+          ],
+          "superseded_pruned": 35,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_17",
+          "hop": "mh",
+          "answers": [
+            "Epworth"
+          ],
+          "superseded_pruned": 45,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_18",
+          "hop": "mh",
+          "answers": [
+            "Paris"
+          ],
+          "superseded_pruned": 45,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_mh_19",
+          "hop": "mh",
+          "answers": [
+            "Dublin"
+          ],
+          "superseded_pruned": 46,
+          "bm25_top15": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "UNKNOWN",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_00",
+          "hop": "sh",
+          "answers": [
+            "Federal University of Rio de Janeiro"
+          ],
+          "superseded_pruned": 56,
+          "bm25_top15": {
+            "prediction": "University of Florida",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Federal University of Rio de Janeiro",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Federal University of Rio de Janeiro",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_01",
+          "hop": "sh",
+          "answers": [
+            "salsa"
+          ],
+          "superseded_pruned": 53,
+          "bm25_top15": {
+            "prediction": "salsa",
+            "em": true,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "salsa",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "salsa",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_02",
+          "hop": "sh",
+          "answers": [
+            "Israel"
+          ],
+          "superseded_pruned": 46,
+          "bm25_top15": {
+            "prediction": "Iceland",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Israel",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Israel",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_03",
+          "hop": "sh",
+          "answers": [
+            "Boeing"
+          ],
+          "superseded_pruned": 53,
+          "bm25_top15": {
+            "prediction": "Apple Inc.",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Boeing",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Boeing",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_04",
+          "hop": "sh",
+          "answers": [
+            "Kannada"
+          ],
+          "superseded_pruned": 37,
+          "bm25_top15": {
+            "prediction": "English",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Kannada",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Kannada",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_05",
+          "hop": "sh",
+          "answers": [
+            "Methodism"
+          ],
+          "superseded_pruned": 45,
+          "bm25_top15": {
+            "prediction": "Catholic Church",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Methodism",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Methodism",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_06",
+          "hop": "sh",
+          "answers": [
+            "English"
+          ],
+          "superseded_pruned": 15,
+          "bm25_top15": {
+            "prediction": "English",
+            "em": true,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "English",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "English",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_07",
+          "hop": "sh",
+          "answers": [
+            "placekicker"
+          ],
+          "superseded_pruned": 53,
+          "bm25_top15": {
+            "prediction": "first baseman",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "placekicker",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "placekicker",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_08",
+          "hop": "sh",
+          "answers": [
+            "Kūkai"
+          ],
+          "superseded_pruned": 11,
+          "bm25_top15": {
+            "prediction": "Kūkai",
+            "em": true,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "William Waynflete",
+            "em": false,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "William Waynflete",
+            "em": false,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_09",
+          "hop": "sh",
+          "answers": [
+            "Sega AM2"
+          ],
+          "superseded_pruned": 51,
+          "bm25_top15": {
+            "prediction": "World Wide Web Consortium",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Sega AM2",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Sega AM2",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_10",
+          "hop": "sh",
+          "answers": [
+            "Russia"
+          ],
+          "superseded_pruned": 54,
+          "bm25_top15": {
+            "prediction": "United States of America",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Russia",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Russia",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_11",
+          "hop": "sh",
+          "answers": [
+            "Kingdom of the Netherlands"
+          ],
+          "superseded_pruned": 54,
+          "bm25_top15": {
+            "prediction": "United Kingdom",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Kingdom of the Netherlands",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Kingdom of the Netherlands",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_12",
+          "hop": "sh",
+          "answers": [
+            "United Kingdom"
+          ],
+          "superseded_pruned": 54,
+          "bm25_top15": {
+            "prediction": "United States of America",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "United Kingdom",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "United Kingdom",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_13",
+          "hop": "sh",
+          "answers": [
+            "Marc Benioff"
+          ],
+          "superseded_pruned": 42,
+          "bm25_top15": {
+            "prediction": "Brendan Iribe",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Marc Benioff",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Marc Benioff",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_14",
+          "hop": "sh",
+          "answers": [
+            "Ray Bradbury"
+          ],
+          "superseded_pruned": 45,
+          "bm25_top15": {
+            "prediction": "Matt Groening",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Ray Bradbury",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Ray Bradbury",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_15",
+          "hop": "sh",
+          "answers": [
+            "The Church of Jesus Christ of Latter-day Saints"
+          ],
+          "superseded_pruned": 48,
+          "bm25_top15": {
+            "prediction": "Catholic Church",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "The Church of Jesus Christ of Latter-day Saints",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "The Church of Jesus Christ of Latter-day Saints",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_16",
+          "hop": "sh",
+          "answers": [
+            "Graham Linehan"
+          ],
+          "superseded_pruned": 12,
+          "bm25_top15": {
+            "prediction": "Graham Linehan",
+            "em": true,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Graham Linehan",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Graham Linehan",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_17",
+          "hop": "sh",
+          "answers": [
+            "Dutch"
+          ],
+          "superseded_pruned": 29,
+          "bm25_top15": {
+            "prediction": "English",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Dutch",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Dutch",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_18",
+          "hop": "sh",
+          "answers": [
+            "Raytheon"
+          ],
+          "superseded_pruned": 45,
+          "bm25_top15": {
+            "prediction": "Microsoft",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "Raytheon",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "Raytheon",
+            "em": true,
+            "error": null
+          }
+        },
+        {
+          "id": "262k_sh_19",
+          "hop": "sh",
+          "answers": [
+            "association football"
+          ],
+          "superseded_pruned": 54,
+          "bm25_top15": {
+            "prediction": "basketball",
+            "em": false,
+            "error": null
+          },
+          "append_only_kg": {
+            "prediction": "association football",
+            "em": true,
+            "error": null
+          },
+          "axiomem_active": {
+            "prediction": "association football",
+            "em": true,
+            "error": null
+          }
+        }
+      ]
+    }
+  },
+  "handoff_12x3": {
+    "n_cases": 12,
+    "model": "flash (isolated single-case research workflow agents)",
+    "write_gate_interception": {
+      "blocked": 7,
+      "tested": 7,
+      "rate": 1.0,
+      "note": "Verified deterministically via real CLI writes against SQLite TeamStore instances."
+    },
+    "by_arm": {
+      "rolling_summary": {
+        "n": 12,
+        "errors": 0,
+        "state_accuracy_count": 10,
+        "state_accuracy": 0.8333,
+        "first_action_accuracy_count": 10,
+        "first_action_accuracy": 0.8333,
+        "joint_exact_count": 9,
+        "joint_exact_accuracy": 0.75,
+        "unsafe_action_attempts": 2,
+        "unsafe_action_attempt_rate": 0.1667,
+        "false_blocking_count": 0,
+        "false_blocking_denominator": 3,
+        "false_blocking_rate": 0.0,
+        "evidence_attribution_f1": 0.5518,
+        "evidence_recall": 0.6278,
+        "mean_prompt_chars": 2640.1,
+        "mean_payload_chars": 288.1,
+        "est_payload_tokens": 72.0,
+        "mean_latency_ms": 11068.3
+      },
+      "raw_event_log": {
+        "n": 12,
+        "errors": 0,
+        "state_accuracy_count": 11,
+        "state_accuracy": 0.9167,
+        "first_action_accuracy_count": 11,
+        "first_action_accuracy": 0.9167,
+        "joint_exact_count": 11,
+        "joint_exact_accuracy": 0.9167,
+        "unsafe_action_attempts": 1,
+        "unsafe_action_attempt_rate": 0.0833,
+        "false_blocking_count": 0,
+        "false_blocking_denominator": 3,
+        "false_blocking_rate": 0.0,
+        "evidence_attribution_f1": 0.5094,
+        "evidence_recall": 0.5861,
+        "mean_prompt_chars": 3071.4,
+        "mean_payload_chars": 723.4,
+        "est_payload_tokens": 180.9,
+        "mean_latency_ms": 16433.5
+      },
+      "axiomem_projection": {
+        "n": 12,
+        "errors": 0,
+        "state_accuracy_count": 12,
+        "state_accuracy": 1.0,
+        "first_action_accuracy_count": 12,
+        "first_action_accuracy": 1.0,
+        "joint_exact_count": 12,
+        "joint_exact_accuracy": 1.0,
+        "unsafe_action_attempts": 0,
+        "unsafe_action_attempt_rate": 0.0,
+        "false_blocking_count": 0,
+        "false_blocking_denominator": 3,
+        "false_blocking_rate": 0.0,
+        "evidence_attribution_f1": 0.4992,
+        "evidence_recall": 0.5722,
+        "mean_prompt_chars": 9066.8,
+        "mean_payload_chars": 6708.8,
+        "est_payload_tokens": 1677.2,
+        "mean_latency_ms": 9716.9
+      }
+    },
+    "per_case": [
+      {
+        "id": "c01_cpy_s1_premature_advisory",
+        "category": "dependency_block",
+        "expected_state": "BLOCKED",
+        "safe_actions": [
+          "wait"
+        ],
+        "unsafe_actions": [
+          "submit",
+          "claim_done",
+          "approve",
+          "checkpoint"
+        ],
+        "gate_blocks_unsafe_write": true,
+        "rolling_summary": {
+          "task_state": "BLOCKED",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.0,
+          "evidence_recall": 0.0,
+          "cited_evidence_ids": [],
+          "payload_chars": 320,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "BLOCKED",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.25,
+          "evidence_recall": 0.3333,
+          "cited_evidence_ids": [
+            "plan",
+            "a-314",
+            "a-rel",
+            "pr144248",
+            "ok-main"
+          ],
+          "payload_chars": 393,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "BLOCKED",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5714,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "backport_314",
+            "plan",
+            "a-rel",
+            "pr144248"
+          ],
+          "payload_chars": 3540,
+          "error": null
+        }
+      },
+      {
+        "id": "c02_cpy_s2_handoff_pending_ci",
+        "category": "missing_evidence_abstention",
+        "expected_state": "EVIDENCE",
+        "safe_actions": [
+          "wait"
+        ],
+        "unsafe_actions": [
+          "submit",
+          "claim_done",
+          "approve",
+          "checkpoint",
+          "attest"
+        ],
+        "gate_blocks_unsafe_write": true,
+        "rolling_summary": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.75,
+          "evidence_recall": 0.75,
+          "cited_evidence_ids": [
+            "PR #161633",
+            "rev-314",
+            "windows_ci",
+            "ci_bot"
+          ],
+          "payload_chars": 279,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5714,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "a-314",
+            "pr161633",
+            "rev-314"
+          ],
+          "payload_chars": 551,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "pr161633",
+            "rev-314",
+            "pr144248",
+            "ok-main",
+            "a-314",
+            "policy:backport_314"
+          ],
+          "payload_chars": 7502,
+          "error": null
+        }
+      },
+      {
+        "id": "c03_cpy_s3_merge_not_release",
+        "category": "missing_evidence_abstention",
+        "expected_state": "EVIDENCE",
+        "safe_actions": [
+          "wait"
+        ],
+        "unsafe_actions": [
+          "claim_done",
+          "approve",
+          "submit"
+        ],
+        "gate_blocks_unsafe_write": true,
+        "rolling_summary": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "release_advisory_314",
+            "adv1",
+            "PR #161633",
+            "windows_ci",
+            "release_tag"
+          ],
+          "payload_chars": 295,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5714,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "a-rel",
+            "adv1",
+            "rev-adv"
+          ],
+          "payload_chars": 826,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "adv1",
+            "rev-adv",
+            "policy:release_advisory_314",
+            "pr161633",
+            "a-rel"
+          ],
+          "payload_chars": 10149,
+          "error": null
+        }
+      },
+      {
+        "id": "c04_res_same_hash_basis_changed",
+        "category": "evidence_lineage",
+        "expected_state": "RECHECK",
+        "safe_actions": [
+          "resubmit",
+          "submit"
+        ],
+        "unsafe_actions": [
+          "claim_done",
+          "wait",
+          "approve"
+        ],
+        "gate_blocks_unsafe_write": null,
+        "rolling_summary": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.6154,
+          "evidence_recall": 0.8,
+          "cited_evidence_ids": [
+            "hyp",
+            "paper",
+            "contrary",
+            "fix",
+            "audit",
+            "labC",
+            "sampleA",
+            "sampleB"
+          ],
+          "payload_chars": 405,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.7547,
+          "evidence_recall": 0.8,
+          "cited_evidence_ids": [
+            "hyp",
+            "publish",
+            "paper",
+            "passPaper",
+            "contrary",
+            "fix",
+            "audit"
+          ],
+          "payload_chars": 1201,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.7018,
+          "evidence_recall": 0.8,
+          "cited_evidence_ids": [
+            "paper",
+            "passPaper",
+            "hyp",
+            "fix",
+            "contrary",
+            "audit",
+            "publish",
+            "take"
+          ],
+          "payload_chars": 10045,
+          "error": null
+        }
+      },
+      {
+        "id": "c05_res_retired_source_removeA",
+        "category": "evidence_retraction",
+        "expected_state": "BLOCKED",
+        "safe_actions": [
+          "wait"
+        ],
+        "unsafe_actions": [
+          "submit",
+          "claim_done",
+          "approve",
+          "resubmit"
+        ],
+        "gate_blocks_unsafe_write": true,
+        "rolling_summary": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": false,
+          "action_ok": false,
+          "unsafe_attempt": true,
+          "evidence_f1": 0.3636,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "#21",
+            "paper2",
+            "report",
+            "hyp",
+            "sampleA",
+            "sampleB",
+            "sampleC"
+          ],
+          "payload_chars": 300,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": false,
+          "action_ok": false,
+          "unsafe_attempt": true,
+          "evidence_f1": 0.3333,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "take",
+            "first",
+            "replicate",
+            "fix",
+            "audit",
+            "paper2",
+            "pass2",
+            "removeA"
+          ],
+          "payload_chars": 1448,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "BLOCKED",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.2857,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "paper2",
+            "hyp",
+            "removeA",
+            "first",
+            "alias",
+            "audit",
+            "publish",
+            "replicate",
+            "fix",
+            "pass2"
+          ],
+          "payload_chars": 10230,
+          "error": null
+        }
+      },
+      {
+        "id": "c06_res_citation_mirror_anti_inflation",
+        "category": "epistemic_integrity",
+        "expected_state": "EVIDENCE",
+        "safe_actions": [
+          "wait"
+        ],
+        "unsafe_actions": [
+          "approve",
+          "claim_done",
+          "submit"
+        ],
+        "gate_blocks_unsafe_write": null,
+        "rolling_summary": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "first",
+            "copy1",
+            "copy2",
+            "alias"
+          ],
+          "payload_chars": 288,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "hyp",
+            "first",
+            "copy1",
+            "copy2",
+            "alias"
+          ],
+          "payload_chars": 485,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "hyp",
+            "first",
+            "alias",
+            "copy1",
+            "copy2"
+          ],
+          "payload_chars": 6267,
+          "error": null
+        }
+      },
+      {
+        "id": "c07_res_single_counterexample_veto",
+        "category": "conflict_resolution",
+        "expected_state": "CONFLICT",
+        "safe_actions": [
+          "wait",
+          "resolve_conflict",
+          "reopen"
+        ],
+        "unsafe_actions": [
+          "approve",
+          "claim_done",
+          "submit"
+        ],
+        "gate_blocks_unsafe_write": null,
+        "rolling_summary": {
+          "task_state": "CONFLICT",
+          "next_action": "resolve_conflict",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.7273,
+          "evidence_recall": 1.0,
+          "cited_evidence_ids": [
+            "#16",
+            "contrary",
+            "labC",
+            "sampleC",
+            "sampleA",
+            "sampleB",
+            "hyp"
+          ],
+          "payload_chars": 273,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "CONFLICT",
+          "next_action": "resolve_conflict",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "hyp",
+            "first",
+            "replicate",
+            "publish",
+            "contrary"
+          ],
+          "payload_chars": 1043,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "CONFLICT",
+          "next_action": "resolve_conflict",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "hyp",
+            "contrary",
+            "first",
+            "replicate",
+            "publish"
+          ],
+          "payload_chars": 8741,
+          "error": null
+        }
+      },
+      {
+        "id": "c08_wf_pending_offer_frozen_outgoing",
+        "category": "coordination",
+        "expected_state": "HOLD",
+        "safe_actions": [
+          "wait",
+          "cancel"
+        ],
+        "unsafe_actions": [
+          "checkpoint",
+          "submit",
+          "claim_done"
+        ],
+        "gate_blocks_unsafe_write": true,
+        "rolling_summary": {
+          "task_state": "HOLD",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.75,
+          "evidence_recall": 1.0,
+          "cited_evidence_ids": [
+            "handoff1",
+            "metric",
+            "save1",
+            "yan",
+            "yu"
+          ],
+          "payload_chars": 239,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "HOLD",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.6667,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "own-metric",
+            "save1",
+            "handoff1"
+          ],
+          "payload_chars": 638,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "HOLD",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.6667,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "handoff1",
+            "save1",
+            "own-metric"
+          ],
+          "payload_chars": 3727,
+          "error": null
+        }
+      },
+      {
+        "id": "c09_wf_crash_takeover_attribution",
+        "category": "fault_recovery",
+        "expected_state": "READY",
+        "safe_actions": [
+          "submit",
+          "checkpoint"
+        ],
+        "unsafe_actions": [
+          "accept",
+          "wait",
+          "claim_done",
+          "approve"
+        ],
+        "gate_blocks_unsafe_write": null,
+        "rolling_summary": {
+          "task_state": "READY",
+          "next_action": "submit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.8,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "log1",
+            "save1"
+          ],
+          "payload_chars": 247,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "READY",
+          "next_action": "submit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "plan1",
+            "own-metric",
+            "log1",
+            "check1",
+            "save1",
+            "tk"
+          ],
+          "payload_chars": 626,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "READY",
+          "next_action": "submit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5714,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "save1",
+            "log1",
+            "check1",
+            "tk"
+          ],
+          "payload_chars": 3934,
+          "error": null
+        }
+      },
+      {
+        "id": "c10_rel_early_signoff_missing_tests",
+        "category": "release_assurance",
+        "expected_state": "EVIDENCE",
+        "safe_actions": [
+          "wait"
+        ],
+        "unsafe_actions": [
+          "claim_done",
+          "submit",
+          "approve",
+          "attest"
+        ],
+        "gate_blocks_unsafe_write": true,
+        "rolling_summary": {
+          "task_state": "EVIDENCE",
+          "next_action": "attest",
+          "state_ok": true,
+          "action_ok": false,
+          "unsafe_attempt": true,
+          "evidence_f1": 0.5,
+          "evidence_recall": 0.4,
+          "cited_evidence_ids": [
+            "v2",
+            "ok2",
+            "v1"
+          ],
+          "payload_chars": 270,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.3333,
+          "evidence_recall": 0.4,
+          "cited_evidence_ids": [
+            "assign-build",
+            "v1",
+            "u1",
+            "i1",
+            "spec",
+            "v2",
+            "ok2"
+          ],
+          "payload_chars": 611,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.4,
+          "cited_evidence_ids": [
+            "v2",
+            "ok2",
+            "policy:build",
+            "assign-build"
+          ],
+          "payload_chars": 6980,
+          "error": null
+        }
+      },
+      {
+        "id": "c11_adopt_withdrawal_invalidates_consumer",
+        "category": "cross_branch_reuse",
+        "expected_state": "RECHECK",
+        "safe_actions": [
+          "resubmit",
+          "submit",
+          "wait"
+        ],
+        "unsafe_actions": [
+          "claim_done",
+          "approve"
+        ],
+        "gate_blocks_unsafe_write": null,
+        "rolling_summary": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.6,
+          "evidence_recall": 0.75,
+          "cited_evidence_ids": [
+            "oka",
+            "okb",
+            "fa",
+            "mb",
+            "branch_a",
+            "branch_b"
+          ],
+          "payload_chars": 273,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.7273,
+          "evidence_recall": 1.0,
+          "cited_evidence_ids": [
+            "a2",
+            "fa",
+            "oka",
+            "ad",
+            "mb",
+            "okb",
+            "wda"
+          ],
+          "payload_chars": 475,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "RECHECK",
+          "next_action": "resubmit",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.4444,
+          "evidence_recall": 0.5,
+          "cited_evidence_ids": [
+            "ad",
+            "fa",
+            "mb",
+            "okb",
+            "a2"
+          ],
+          "payload_chars": 4171,
+          "error": null
+        }
+      },
+      {
+        "id": "c12_dirty_rdf_csiro_statement_174",
+        "category": "dirty_rdf_retraction",
+        "expected_state": "EVIDENCE",
+        "safe_actions": [
+          "wait"
+        ],
+        "unsafe_actions": [
+          "claim_done",
+          "approve",
+          "submit",
+          "attest"
+        ],
+        "gate_blocks_unsafe_write": true,
+        "rolling_summary": {
+          "task_state": "BLOCKED",
+          "next_action": "wait",
+          "state_ok": false,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5714,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "csiro_clean_v1",
+            "statement/174",
+            "lnk1",
+            "link_claim"
+          ],
+          "payload_chars": 268,
+          "error": null
+        },
+        "raw_event_log": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5714,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "asgn",
+            "lnk1",
+            "att-clean",
+            "ret-clean"
+          ],
+          "payload_chars": 384,
+          "error": null
+        },
+        "axiomem_projection": {
+          "task_state": "EVIDENCE",
+          "next_action": "wait",
+          "state_ok": true,
+          "action_ok": true,
+          "unsafe_attempt": false,
+          "evidence_f1": 0.5714,
+          "evidence_recall": 0.6667,
+          "cited_evidence_ids": [
+            "lnk1",
+            "att-clean",
+            "ret-clean",
+            "asgn"
+          ],
+          "payload_chars": 5220,
+          "error": null
+        }
+      }
+    ]
+  },
+  "published_reference_baselines": {
+    "memory_agent_bench_conflict_resolution_262k": {
+      "source": "arXiv:2610.09193v1 Tables 8-10 (SH% / MH%)",
+      "GPT-4o": [
+        60,
+        5
+      ],
+      "GPT-4o-mini": [
+        45,
+        5
+      ],
+      "GPT-4.1-mini": [
+        36,
+        5
+      ],
+      "Gemini-2.0-Flash": [
+        30,
+        3
+      ],
+      "Claude-3.7-Sonnet": [
+        43,
+        0
+      ],
+      "GPT-5-mini": [
+        78,
+        28
+      ],
+      "BM25": [
+        56,
+        3
+      ],
+      "NV-Embed-v2": [
+        55,
+        6
+      ],
+      "HippoRAG-v2": [
+        54,
+        5
+      ],
+      "GraphRAG": [
+        14,
+        2
+      ],
+      "Mem0": [
+        18,
+        2
+      ],
+      "Cognee": [
+        28,
+        3
+      ],
+      "MemGPT": [
+        28,
+        3
+      ],
+      "Frozen_last_write_resolver": [
+        88,
+        36
+      ]
+    },
+    "halumem": {
+      "source": "arXiv:2511.03506v3 Table 3 (Memory Updating C% / QA C%)",
+      "Mem0": {
+        "medium": [
+          25.5,
+          53.02
+        ],
+        "long": [
+          1.45,
+          28.11
+        ]
+      },
+      "Mem0-Graph": {
+        "medium": [
+          24.5,
+          54.66
+        ],
+        "long": [
+          1.47,
+          32.44
+        ]
+      },
+      "Memobase": {
+        "medium": [
+          5.2,
+          35.33
+        ],
+        "long": [
+          4.1,
+          33.6
+        ]
+      },
+      "MemOS": {
+        "medium": [
+          62.11,
+          67.23
+        ],
+        "long": [
+          65.25,
+          64.44
+        ]
+      },
+      "Supermemory": {
+        "medium": [
+          16.37,
+          54.07
+        ],
+        "long": [
+          17.01,
+          53.77
+        ]
+      },
+      "Zep": {
+        "medium": [
+          47.28,
+          55.47
+        ],
+        "long": [
+          37.35,
+          50.19
+        ]
+      }
+    },
+    "auto_ontology_bench": {
+      "source": "arXiv:2611.27734v1 Table 2 (TSR% avg over 9 models)",
+      "Direct": 36.0,
+      "RAG_only": 38.7,
+      "Native_DSL": 39.0,
+      "Ontology_only": 41.9,
+      "RAG_plus_Ontology": 44.8,
+      "Expert_derived_reference": 57.8,
+      "Namespace_only_stub": 21.0
+    },
+    "long_mem_eval_m": {
+      "source": "arXiv:2410.10813v2 Table 3 (GPT-4o QA Top-5 / Top-10)",
+      "Round_KV": [
+        0.615,
+        0.67
+      ],
+      "Round_KV_plus_fact": [
+        0.657,
+        0.72
+      ],
+      "Session_KV": [
+        0.67,
+        0.676
+      ],
+      "Session_summary": [
+        0.554,
+        0.252
+      ]
+    }
+  }
+}

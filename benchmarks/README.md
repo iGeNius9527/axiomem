@@ -2,7 +2,7 @@
 
 > **17 pinned, SHA-256-verified dataset files across 5 tracks, with non-compensatory Hard Safety Gates and automatic baseline regression diffing.**
 
-[English](README.md) | [简体中文](README.zh-CN.md) | [Third-Party Licenses](THIRD_PARTY_NOTICES.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [Public Comparison](PUBLIC_COMPARISON.md) | [Third-Party Licenses](THIRD_PARTY_NOTICES.md)
 
 ---
 
