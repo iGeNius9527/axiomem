@@ -12,7 +12,7 @@ use axiomem_core::{AdoptionStatus, AxiomemError, Event, TeamStore, World};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::embed::{Embedder, TfIdfCharWordEmbedder};
+use crate::embed::{ConfiguredEmbedder, Embedder, EmbedderMode, TfIdfCharWordEmbedder};
 use crate::hierarchy::{
     ComponentKind, HierarchicalMemory, HierarchyStats, MemoryComponent, RawEntry, RetrievalConfig,
     Segment,
@@ -24,6 +24,7 @@ use crate::retrieve::{CoverageUncertaintyEstimator, RetrievalResult, Uncertainty
 pub struct TeamMemoryIndex {
     pub memory: HierarchicalMemory,
     pub embedder: TfIdfCharWordEmbedder,
+    pub configured_embedder: ConfiguredEmbedder,
     pub uncertainty: CoverageUncertaintyEstimator,
     pub at_seq: usize,
 }
@@ -40,9 +41,37 @@ struct DraftComponent {
 }
 
 impl TeamMemoryIndex {
-    /// Decouples a materialized [`World`] into topical segments, typed components,
-    /// and a Fano-bounded hierarchical memory store.
+    /// Decouples a materialized [`World`] using the default [`EmbedderMode::TfIdf`] backend.
     pub fn from_world(world: &World, config: RetrievalConfig) -> Self {
+        Self::from_world_with_mode(world, config, EmbedderMode::TfIdf)
+    }
+
+    /// Decouples a materialized [`World`] using the requested zero-LLM [`EmbedderMode`].
+    pub fn from_world_with_mode(
+        world: &World,
+        config: RetrievalConfig,
+        mode: EmbedderMode,
+    ) -> Self {
+        Self::build_internal(world, config, mode, None)
+    }
+
+    /// Decouples a materialized [`World`] and embeds components with a custom [`Embedder`].
+    ///
+    /// Pass the same `embedder` to [`Self::search_with`] when querying this index.
+    pub fn from_world_with_embedder(
+        world: &World,
+        config: RetrievalConfig,
+        embedder: &dyn Embedder,
+    ) -> Self {
+        Self::build_internal(world, config, EmbedderMode::TfIdf, Some(embedder))
+    }
+
+    fn build_internal(
+        world: &World,
+        config: RetrievalConfig,
+        mode: EmbedderMode,
+        custom_embedder: Option<&dyn Embedder>,
+    ) -> Self {
         let at_seq = world.history.last().map(|e| e.seq).unwrap_or(0);
         let mut memory = HierarchicalMemory::new(config);
         let mut raw_entries: Vec<RawEntry> = Vec::new();
@@ -356,12 +385,18 @@ impl TeamMemoryIndex {
             corpus.push(entry.text.as_str());
         }
         let embedder = TfIdfCharWordEmbedder::fit(&corpus);
+        let configured_embedder = ConfiguredEmbedder::fit_mode(mode, &corpus);
         let uncertainty =
             CoverageUncertaintyEstimator::from_idf(embedder.idf().clone(), embedder.default_idf());
         memory.set_embedder(embedder.clone());
+        memory.set_configured_embedder(configured_embedder.clone());
 
+        let active_embedder: &dyn Embedder = match custom_embedder {
+            Some(custom) => custom,
+            None => &configured_embedder,
+        };
         for d in drafts {
-            let embedding = embedder.embed(&d.text);
+            let embedding = active_embedder.embed(&d.text);
             memory.insert_component(MemoryComponent {
                 id: d.id,
                 seq: d.seq,
@@ -372,21 +407,27 @@ impl TeamMemoryIndex {
                 active: d.active,
                 tags: d.tags,
                 embedding,
+                detail_entry_ids: Vec::new(),
             });
         }
 
         Self {
             memory,
             embedder,
+            configured_embedder,
             uncertainty,
             at_seq,
         }
     }
 
-    /// Runs default two-stage retrieval against this world snapshot.
+    /// Runs two-stage retrieval against this world snapshot using the configured embedder.
     pub fn search(&self, query: &str, token_budget: Option<usize>) -> RetrievalResult {
-        self.memory
-            .search_with(query, &self.embedder, &self.uncertainty, token_budget)
+        self.memory.search_with(
+            query,
+            &self.configured_embedder,
+            &self.uncertainty,
+            token_budget,
+        )
     }
 
     /// Runs two-stage retrieval using custom embedder and uncertainty plugins.
@@ -409,8 +450,13 @@ impl TeamMemoryIndex {
         token_budget: usize,
         active_only: bool,
     ) -> RetrievalResult {
-        self.memory
-            .flat_topk_retrieve_with(query, &self.embedder, k, token_budget, active_only)
+        self.memory.flat_topk_retrieve_with(
+            query,
+            &self.configured_embedder,
+            k,
+            token_budget,
+            active_only,
+        )
     }
 
     /// Returns current hierarchy statistics for this indexed world.
@@ -419,7 +465,8 @@ impl TeamMemoryIndex {
     }
 }
 
-/// Projects `store` at `(at, known)`, builds a [`TeamMemoryIndex`], and runs Stage I/II search.
+/// Projects `store` at `(at, known)`, builds a [`TeamMemoryIndex`] with [`EmbedderMode::TfIdf`],
+/// and runs Stage I/II search.
 pub fn search_store(
     store: &TeamStore,
     query: &str,
@@ -427,8 +474,21 @@ pub fn search_store(
     known: Option<usize>,
     config: RetrievalConfig,
 ) -> Result<RetrievalResult, AxiomemError> {
+    search_store_with_mode(store, query, at, known, config, EmbedderMode::TfIdf)
+}
+
+/// Projects `store` at `(at, known)`, builds a [`TeamMemoryIndex`] using `mode`,
+/// and runs Stage I/II search.
+pub fn search_store_with_mode(
+    store: &TeamStore,
+    query: &str,
+    at: Option<usize>,
+    known: Option<usize>,
+    config: RetrievalConfig,
+    mode: EmbedderMode,
+) -> Result<RetrievalResult, AxiomemError> {
     let (_head, _t, _k, world) = store.project_world(at, known)?;
-    let index = TeamMemoryIndex::from_world(&world, config);
+    let index = TeamMemoryIndex::from_world_with_mode(&world, config, mode);
     Ok(index.search(query, None))
 }
 
@@ -530,6 +590,12 @@ impl FactStreamIndex {
             } else {
                 String::new()
             };
+            let detail_entry_ids: Vec<String> = memory
+                .raw_entries
+                .values()
+                .filter(|entry| entry.active && entry.seq == f.seq)
+                .map(|entry| entry.id.clone())
+                .collect();
             let embedding = embedder.embed(&text);
             memory.insert_component(MemoryComponent {
                 id: f.id.clone(),
@@ -541,6 +607,7 @@ impl FactStreamIndex {
                 active: f.active,
                 tags: vec![f.rel.clone(), f.subj.clone()],
                 embedding,
+                detail_entry_ids,
             });
         }
 

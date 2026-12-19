@@ -40,7 +40,7 @@
 | **4. 换班交接** | `cpython-132888` *（固化为可执行用例）* | CPython `#132888` / `#144248` / `#161633` 公开元数据 | `MIT` | 跨月 3 切片回溯（主线合入、3.14 待 CI、已合入未发版），验证 `merge ≠ release`。 |
 | **4. 换班交接** | `multi-agent-memory-ops` *（新增）* | Axiomem 原创 | `MIT` | 12 项确定性场景（交班冻结、离线接管、版本升级、同哈希 `basisChanged`、引述防虚增、反例否决、双视界隔离、跨分支 `adopt` 失效、16 路幂等重试、并发锁、身份防伪、缺证拒批）。 |
 | **5. 穷举不变性** | `dag_4node_exhaustive` + 研发/研究快照 | 内置独立判定器 | `MIT` | `65,536` 次 DAG 判定 + `972` 研发快照 + `968` 研究快照，对照非 Datalog 裁判 0 误差。 |
-| **6. 分层检索** | `correlated-collab-stream-v1` *（v0.2.0 新增）* | Axiomem 原创 | `MIT` | `60` 条高相关多 Agent 协作事件流（`53` 条有效 / `7` 条被取代或退役，`cache_sharding` 含 `17` 条有效记录触发 Fano `n_max=12` 拆分，`22` 条近重复检查点，`12` 道 4 类查询含 `4` 道 Stage II 扩展题）。 |
+| **6. 分层检索** | `correlated-collab-stream-v1` *（v0.2.0 新增；v0.2.1 达满分）* | Axiomem 原创 | `MIT` | `60` 条高相关多 Agent 协作事件流（`53` 条有效 / `7` 条被取代或退役，`cache_sharding` 含 `17` 条有效记录触发 Fano `n_max=12` 拆分，`22` 条近重复检查点，`12` 道 4 类查询含 `4` 道 Stage II 扩展题；v0.2.1 引入 `detail_entry_ids`、`RenderStyle::Compact` 与 `EmbedderMode::Hybrid` 后达 `39/39 = 1.0000`）。 |
 
 > **说明**：赛道 1–3 的原始输入均为真实开源公开数据；叠加在上的角色、评审与撤回事件为合成治理对照。赛道 6 评测零 LLM 的确定性 `xMemory` 适配检索内核（`axiomem-retrieval`）。本测试集不代表 `AutoOntologyBench` 官方榜单或真实大模型提示词对比成绩。
 

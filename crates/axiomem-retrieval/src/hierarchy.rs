@@ -17,10 +17,51 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::embed::{SparseVec, TfIdfCharWordEmbedder};
+use crate::embed::{ConfiguredEmbedder, SparseVec, TfIdfCharWordEmbedder};
+
+/// Output formatting mode for [`crate::retrieve::RetrievalResult::rendered_context`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderStyle {
+    /// Concise provenance lines (`[#seq] id: text`) minimizing prompt token overhead.
+    #[default]
+    Compact,
+    /// Verbose metadata lines (`[#seq] (kind, id=..., by=..., seg=... tags=[...]) text`).
+    Verbose,
+}
+
+impl RenderStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RenderStyle::Compact => "compact",
+            RenderStyle::Verbose => "verbose",
+        }
+    }
+}
+
+impl fmt::Display for RenderStyle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for RenderStyle {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "compact" => Ok(RenderStyle::Compact),
+            "verbose" => Ok(RenderStyle::Verbose),
+            other => Err(format!(
+                "unknown render style '{other}'; expected one of: compact, verbose"
+            )),
+        }
+    }
+}
 
 /// Configuration knobs for hierarchical memory maintenance and adaptive retrieval.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +90,16 @@ pub struct RetrievalConfig {
     pub enable_split: bool,
     /// Enable Eq. (1) / similarity-guided merging of singleton groups (default: `true`).
     pub enable_merge: bool,
+    /// Rendering format used for Stage II token budgeting and `rendered_context` (default: `Compact`).
+    #[serde(default)]
+    pub render_style: RenderStyle,
+    /// Relative similarity tail-pruning floor (`s_tilde`) applied after the top Stage I component (default: `0.18`).
+    #[serde(default = "default_min_relative_component_score")]
+    pub min_relative_component_score: f32,
+}
+
+fn default_min_relative_component_score() -> f32 {
+    0.18
 }
 
 impl Default for RetrievalConfig {
@@ -66,6 +117,8 @@ impl Default for RetrievalConfig {
             max_backbone_components: 12,
             enable_split: true,
             enable_merge: true,
+            render_style: RenderStyle::Compact,
+            min_relative_component_score: default_min_relative_component_score(),
         }
     }
 }
@@ -143,6 +196,9 @@ pub struct MemoryComponent {
     pub active: bool,
     pub tags: Vec<String>,
     pub embedding: SparseVec,
+    /// Direct active [`RawEntry`] IDs supplying detailed context for this component in Stage II Tier 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detail_entry_ids: Vec<String>,
 }
 
 /// Fano-bounded semantic group summarizing active [`MemoryComponent`]s.
@@ -182,6 +238,7 @@ pub struct HierarchicalMemory {
     pub groups: BTreeMap<String, MemoryGroup>,
     component_group: BTreeMap<String, String>,
     embedder: TfIdfCharWordEmbedder,
+    configured_embedder: Option<ConfiguredEmbedder>,
     dynamic_reassignments: usize,
     total_insertions: usize,
     next_group_seq: usize,
@@ -198,6 +255,7 @@ impl HierarchicalMemory {
             groups: BTreeMap::new(),
             component_group: BTreeMap::new(),
             embedder: TfIdfCharWordEmbedder::new(),
+            configured_embedder: None,
             dynamic_reassignments: 0,
             total_insertions: 0,
             next_group_seq: 1,
@@ -207,6 +265,20 @@ impl HierarchicalMemory {
     /// Replaces the internal default TF-IDF embedder used by convenience methods.
     pub fn set_embedder(&mut self, embedder: TfIdfCharWordEmbedder) {
         self.embedder = embedder;
+        self.configured_embedder = None;
+    }
+
+    /// Sets an explicit [`ConfiguredEmbedder`] (sparse, dense, hybrid, or precomputed).
+    pub fn set_configured_embedder(&mut self, embedder: ConfiguredEmbedder) {
+        if let ConfiguredEmbedder::TfIdf(ref tfidf) = embedder {
+            self.embedder = tfidf.clone();
+        }
+        self.configured_embedder = Some(embedder);
+    }
+
+    /// Returns the configured embedder override, if any.
+    pub fn configured_embedder(&self) -> Option<&ConfiguredEmbedder> {
+        self.configured_embedder.as_ref()
     }
 
     /// Returns a reference to the internal default TF-IDF embedder.

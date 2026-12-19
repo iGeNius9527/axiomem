@@ -1118,6 +1118,7 @@ def build_correlated_stream_bundle() -> dict:
         f"[stream] Evaluated {report['benchmark_id']}: "
         f"{len(report['queries'])} queries, budget={report['token_budget']}, "
         f"revisable_groups={report['revisable_stats']['num_groups']}, "
+        f"hybrid_groups={report['hybrid_stats']['num_groups']}, "
         f"max_group_len={report['revisable_stats']['max_group_len']}"
     )
     return report
@@ -1134,8 +1135,8 @@ def main() -> int:
     correlated_stream = build_correlated_stream_bundle()
 
     bundle = {
-        "schema_version": 2,
-        "axiomem_version": "0.2.0",
+        "schema_version": 3,
+        "axiomem_version": "0.2.1",
         "mab": mab,
         "handoff_cases": handoff,
         "correlated_stream": correlated_stream,

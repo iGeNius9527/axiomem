@@ -34,6 +34,17 @@ _RAW_TOOLS: List[Dict[str, Any]] = [
                     "default": 250,
                     "description": "Token budget for kind='search' adaptive Stage II expansion.",
                 },
+                "embedder": {
+                    "type": "string",
+                    "enum": ["tfidf", "dense", "hybrid"],
+                    "default": "tfidf",
+                    "description": "Embedding backend for kind='search' (default 'tfidf').",
+                },
+                "verbose_context": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "When true with kind='search', renders verbose Maker's Mark metadata instead of compact format.",
+                },
                 "at": {"type": "integer", "minimum": 0},
                 "known": {"type": "integer", "minimum": 0},
                 "after": {"type": "integer", "minimum": 0, "default": 0},
@@ -166,6 +177,8 @@ class ToolDispatcher:
                 limit=int(args.get("limit", 30)),
                 brief=bool(args.get("brief", False)),
                 budget=None if raw_budget is None else int(raw_budget),
+                embedder=args.get("embedder"),
+                verbose_context=bool(args.get("verbose_context", False)),
             )
 
         if tool_name == "axiomem_insert":

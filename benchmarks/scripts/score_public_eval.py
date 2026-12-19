@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Score MemoryAgentBench (Conflict_Resolution), 12-case Axiomem handoff live agent
-evaluations, and the deterministic 60-event Correlated Collaboration Stream
-into benchmarks/results/public_comparison_v0.2.0.json.
+evaluations, and the 60-event Correlated Collaboration Stream (including v0.2.1
+hybrid dense+sparse arm) into benchmarks/results/public_comparison_v0.2.1.json.
 
 Requires only Python 3.9+ standard library.
 """
@@ -14,12 +14,12 @@ import sys
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUNDLE_PATH = pathlib.Path("/tmp/axiomem_eval_bundle.json")
 DEFAULT_RAW_OUT_PATH = pathlib.Path("/tmp/axiomem_eval_raw_outputs_v011.json")
-DEFAULT_LIVE_STREAM_PATH = pathlib.Path("/tmp/axiomem_correlated_live_flash.json")
+DEFAULT_LIVE_STREAM_PATH = pathlib.Path("/tmp/axiomem_correlated_live_flash_v021.json")
 STREAM_DATASET_PATH = (
     REPO_ROOT / "benchmarks" / "datasets" / "retrieval" / "correlated_collab_stream.json"
 )
 BASELINE_PATH = REPO_ROOT / "benchmarks" / "baseline.json"
-DEFAULT_RESULT_OUT = REPO_ROOT / "benchmarks" / "results" / "public_comparison_v0.2.0.json"
+DEFAULT_RESULT_OUT = REPO_ROOT / "benchmarks" / "results" / "public_comparison_v0.2.1.json"
 
 HANDOFF_ARMS = [
     "rolling_summary",
@@ -291,9 +291,12 @@ def score_correlated_stream(bundle: dict) -> dict:
         ("rolling_summary", "rolling_summary"),
         ("xmemory_static", "xmemory_static"),
         ("axiomem_xmemory", "xmemory_revisable"),
+        ("xmemory_hybrid_dense", "xmemory_hybrid_dense"),
     ]
     by_arm = {}
     for public_name, key in primary_arms:
+        if key not in stream["arms"]:
+            continue
         rows = stream["arms"][key]
         n = len(rows)
         units_cov = sum(r["covered_units"] for r in rows)
@@ -353,6 +356,7 @@ def score_correlated_stream(bundle: dict) -> dict:
         "cache_sharding_active_count": stream["cache_sharding_active_count"],
         "revisable_hierarchy_stats": stream["revisable_stats"],
         "static_hierarchy_stats": stream["static_stats"],
+        "hybrid_hierarchy_stats": stream.get("hybrid_stats"),
         "by_arm": by_arm,
         "per_query": {
             q["id"]: {
@@ -372,6 +376,7 @@ def score_correlated_stream(bundle: dict) -> dict:
                         "stopped_reason": r["stopped_reason"],
                     }
                     for public_name, key in primary_arms
+                    if key in stream["arms"]
                     for r in stream["arms"][key]
                     if r["id"] == q["id"]
                 },
@@ -393,9 +398,13 @@ def score_live_correlated_stream(live_path: pathlib.Path, dataset_path: pathlib.
         "flat_topk_active",
         "rolling_summary",
         "xmemory_revisable",
+        "xmemory_hybrid_dense",
+    ]
+    present_arms = [
+        a for a in arms if any(r.get("arm") == a for r in live.get("results", []))
     ]
     by_arm = {}
-    for arm in arms:
+    for arm in present_arms:
         rows = [r for r in live.get("results", []) if r.get("arm") == arm]
         n = len(rows)
         units_cov = 0
@@ -449,7 +458,7 @@ def score_live_correlated_stream(live_path: pathlib.Path, dataset_path: pathlib.
     for q in ds["queries"]:
         qid = q["id"]
         arm_entries = {}
-        for arm in arms:
+        for arm in present_arms:
             r = next(
                 (x for x in live.get("results", []) if x["query_id"] == qid and x["arm"] == arm),
                 {},
@@ -478,7 +487,7 @@ def score_live_correlated_stream(live_path: pathlib.Path, dataset_path: pathlib.
     return {
         "benchmark_id": live.get("benchmark_id", ds["benchmark_id"]),
         "model": live.get("model", "flash"),
-        "provenance": "fresh_v0.2.0_isolated_flash_run",
+        "provenance": "fresh_v0.2.1_isolated_flash_run",
         "metric_note": "Strict case-insensitive substring match over LLM answer; abstained='UNKNOWN'.",
         "by_arm": by_arm,
         "per_query": per_query,
@@ -636,7 +645,7 @@ def main() -> int:
                 f"exp={st['stage2_expansion_triggered']}/{st['stage2_expansion_queries']}"
             )
     if live_stream_scored:
-        print("\n=== Correlated Collaboration Stream Live QA (model=flash, 12x4=48 calls) ===")
+        print("\n=== Correlated Collaboration Stream Live QA (model=flash) ===")
         for arm_name, st in live_stream_scored["by_arm"].items():
             print(
                 f"  {arm_name:22s} | units={st['units_covered']}/{st['units_total']} "

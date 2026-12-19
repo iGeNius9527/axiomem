@@ -516,6 +516,7 @@ fn build_unmatched_fallback_index(
             active: true,
             tags: vec!["unmatched".to_string()],
             embedding,
+            detail_entry_ids: Vec::new(),
         });
     }
     mem

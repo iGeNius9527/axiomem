@@ -1,6 +1,9 @@
 //! Universal LLM tool schemas and category-safe dispatcher for Axiomem agents.
 
+use std::str::FromStr;
+
 use axiomem_core::{require, AxiomemError};
+use axiomem_retrieval::{EmbedderMode, RenderStyle};
 use serde_json::{json, Value};
 
 use crate::AgentSession;
@@ -37,6 +40,17 @@ pub fn tool_definitions() -> Vec<Value> {
                         "maximum": 8000,
                         "default": 250,
                         "description": "Token budget for kind='search' adaptive Stage II expansion."
+                    },
+                    "embedder": {
+                        "type": "string",
+                        "enum": ["tfidf", "dense", "hybrid"],
+                        "default": "tfidf",
+                        "description": "Embedding backend for kind='search' (default 'tfidf')."
+                    },
+                    "verbose_context": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "When true with kind='search', renders verbose Maker's Mark metadata instead of compact format."
                     },
                     "at": {
                         "type": "integer",
@@ -171,7 +185,37 @@ pub fn dispatch_tool_call(
                     )
                 })?;
                 let budget = parse_opt_usize(args, "budget")?;
-                return session.search(q, budget, at, known);
+                let embedder_mode = match args.get("embedder") {
+                    None | Some(Value::Null) => EmbedderMode::TfIdf,
+                    Some(v) => {
+                        let raw = v.as_str().ok_or_else(|| {
+                            AxiomemError::Rejected(
+                                "field 'embedder' must be a string ('tfidf', 'dense', or 'hybrid')"
+                                    .into(),
+                            )
+                        })?;
+                        EmbedderMode::from_str(raw).map_err(AxiomemError::Rejected)?
+                    }
+                };
+                let verbose_context = match args.get("verbose_context") {
+                    None | Some(Value::Null) => false,
+                    Some(v) => v.as_bool().ok_or_else(|| {
+                        AxiomemError::Rejected("field 'verbose_context' must be a boolean".into())
+                    })?,
+                };
+                let render_style = if verbose_context {
+                    RenderStyle::Verbose
+                } else {
+                    RenderStyle::Compact
+                };
+                return session.search_with_options(
+                    q,
+                    budget,
+                    at,
+                    known,
+                    embedder_mode,
+                    render_style,
+                );
             }
             let after = parse_opt_usize(args, "after")?.unwrap_or(0);
             let limit = parse_opt_usize(args, "limit")?.unwrap_or(30);

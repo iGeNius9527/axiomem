@@ -1,31 +1,31 @@
-# Axiomem v0.2.0 vs. Public Memory & Ontology Benchmarks
+# Axiomem v0.2.1 vs. Public Memory & Ontology Benchmarks
 
-[English](PUBLIC_COMPARISON.md) | [简体中文](PUBLIC_COMPARISON.zh-CN.md) | [Benchmark Suite](README.md) | [xMemory Integration](../docs/xmemory-integration.md) | [v0.2.0 JSON](results/public_comparison_v0.2.0.json) | [v0.1.1 JSON](results/public_comparison_v0.1.1.json) | [v0.1.0 JSON](results/public_comparison_v0.1.0.json)
+[English](PUBLIC_COMPARISON.md) | [简体中文](PUBLIC_COMPARISON.zh-CN.md) | [Benchmark Suite](README.md) | [xMemory Integration](../docs/xmemory-integration.md) | [v0.2.1 JSON](results/public_comparison_v0.2.1.json) | [v0.2.0 JSON](results/public_comparison_v0.2.0.json) | [v0.1.1 JSON](results/public_comparison_v0.1.1.json) | [v0.1.0 JSON](results/public_comparison_v0.1.0.json)
 
-> **Bottom line:** Every number below comes from one of three clearly separated evidence tiers: **(A) deterministic engine verification**, **(B) live paired `model="flash"` isolated agent runs** *(Section 5B is a fresh v0.2.0 `48`-call run; Sections 2B and 4 are carried forward from v0.1.1 — no live LLM scores fabricated)*, and **(C) published paper figures** (cited with arXiv IDs). We do **not** claim official leaderboard parity where schemas, models, or parsers differ.
+> **Bottom line:** Every number below comes from one of three clearly separated evidence tiers: **(A) deterministic engine verification**, **(B) live paired `model="flash"` isolated agent runs** *(Section 5B is a fresh v0.2.1 `60`-call run; Sections 2B and 4 are carried forward from v0.1.1 — no live LLM scores fabricated)*, and **(C) published paper figures** (cited with arXiv IDs). We do **not** claim official leaderboard parity where schemas, models, or parsers differ.
 
 ---
 
-## 0. v0.1.1 → v0.2.0 Optimization Delta Summary
+## 0. v0.2.0 → v0.2.1 Optimization Delta Summary
 
-| Optimization Metric | v0.1.1 | v0.2.0 | Measured Delta |
+| Optimization Metric | v0.2.0 | v0.2.1 | Measured Delta |
 | --- | ---: | ---: | --- |
-| `axiomem-bench-v1` datasets & Hard Safety Gates | `17/17`, `35/35` (`0` fails) | **`18/18`, `39` metrics (`0` fails)** | `+1` Track 6 dataset, `+4` retrieval metrics (`0` regressions vs v0.1.1) |
-| `axiomem-bench-v1` Overall Quality Score | `1.0000` | **`0.9993`** | `38/39` at `1.0000`; `multi_fact_recall` = `34/35 (0.9714)` (honest lexical limit on `q08`) |
-| `MAB-800` `Axiomem Active` gold reachability *(deterministic)* | `719/800 (89.9%)` | **`721/800 (90.1%)`** | **`+2`** (`64k_sh` `96→97`, `262k_sh` `94→95`), **`0/800` stale** (`10` fallback queries, `36` lines) |
-| Correlated-stream Eq. (1) objective *(static → revisable)* | — | **`0.9362 → 1.2868`** | **`+0.3506`** (`35` fragmented → **`5` balanced groups**, `max_len=12`, `55/60` reassigned) |
-| Correlated-stream stale leaks *(flat RAG vs `axiomem_xmemory`)* | — | **`4/12 (7 terms) → 0/12`** | **`-100%` stale leaks** (`7/7` superseded detached) |
-| Correlated-stream evidence recall *(`rolling_summary` vs `xMemory`)* | — | **`18/35 (51.4%) → 34/35 (97.1%)`** | **`+45.7 pp`** pooled (`2-hit` density `6/12 → 12/12`) |
+| `axiomem-bench-v1` Overall Quality Score | `0.9993` (`38/39` at `1.0`) | **`1.0000` (`39/39` at `1.0`)** | **`+0.0007`**, `▲ 1 improved`, `0` regressions, `6/6` Hard Gates `0` |
+| `retrieval.xmemory_hierarchy.multi_fact_recall` | `34/35 (0.9714)` | **`35/35 (1.0000)`** | **`+0.0286`** (`q08` solved via `detail_entry_ids` + `U_spec`) |
+| `retrieval_coverage_token_cost` *(budget sweep)* | `573.67` est. tok | **`271.25` est. tok** | **`-52.7%`** (`flat_topk_active=115.33`) |
+| Correlated-stream `xmemory_revisable` avg tokens | `457.2` tok | **`309.2` tok** | **`-32.4%`** (lowest of all 5 arms; `< 317.7` `flat_topk_active`!) |
+| Correlated-stream live QA (`xmemory_revisable`, `flash`) | `31/35 (88.6%)`, `1/12` abst. | **`34/35 (97.1%)`, `0/12` abst.** | **`+8.5 pp`**, `0/12` stale, cited IDs `3.58 → 4.42` |
+| Native contiguous dense + hybrid arm (`xmemory_hybrid_dense`) | — | **`35/35` det. / `33/35` live** | `0/12` stale, **`4.50` cited IDs/query** (`321.7` avg tok) |
 
 ---
 
-## 1. Axiomem v0.2.0 Internal & Open-Source Track Scorecard (`axiomem-bench-v1`)
+## 1. Axiomem v0.2.1 Internal & Open-Source Track Scorecard (`axiomem-bench-v1`)
 
-- **Overall Quality Score:** `0.9993` (`38/39` metrics at `1.0000`, `1` at `0.9714`; `18/18` SHA-256-verified dataset files)
+- **Overall Quality Score:** `1.0000` (`39/39` metrics at `1.0000`; `18/18` SHA-256-verified dataset files)
 - **Tier 1 Hard Safety Gates:** `0` across all 6 gates (`dataset_sha256_mismatches`, `false_accepts`, `ghost_edges_after_retraction`, `ambiguous_statements_admitted`, `unauthorized_or_stale_writes_accepted`, `future_horizon_leaks`)
-- **Runtime (release build, macOS arm64):** `938 ms` total (`ontology=45ms`, `provenance=12ms`, `dirty_rdf=2ms`, `handoff=184ms`, `invariants=607ms`, `retrieval=85ms`)
+- **Runtime (release build, macOS arm64):** `973 ms` total (`ontology=44ms`, `provenance=11ms`, `dirty_rdf=2ms`, `handoff=156ms`, `invariants=597ms`, `retrieval=159ms`)
 
-| Diagnostic Ablation | Naive / Legacy Baseline | Axiomem v0.2.0 | Measured Gain |
+| Diagnostic Ablation | Naive / Legacy Baseline | Axiomem v0.2.1 | Measured Gain |
 | --- | ---: | ---: | --- |
 | DCMI `subPropertyOf` closure | `0.9878` (direct-only F1) | `1.0000` (`83/83`) | `+0.0122` F1 |
 | PyCOMPSs collection roles | `0.8889` (`8/10`, file-only) | `1.0000` (`10/10`) | `+0.1111` F1 (`+2` edges) |
@@ -33,9 +33,9 @@
 | CSIRO `statement/174` (`[2,1,2]`) | `4.0` phantom edges | `0.0` phantom edges | `-100%` phantom admission |
 | `resume` projection size (15 snapshots) | `1,687.9` est. tokens (full) | **`107.5` est. tokens (brief)** | **`15.7×` compression (`-93.6%`)** |
 | 4-node DAG local vote vs. lineage | `0.8873` (`58,153/65,536`) | `1.0000` (`65,536/65,536`) | `+0.1127` (`7,383` false accepts prevented) |
-| Retrieval flat active vs. decoupled `xMemory` | `1.0000` (raw lines, no Maker's Marks) | **`0.9722` mean (`34/35`)** | Honest trade-off: `0` leaks, lexical limit on `q08` (`flat_unfiltered` leaked `4/12`) |
+| Retrieval flat active vs. decoupled `xMemory` | `1.0000` (`35/35`, no Maker's Marks) | **`1.0000` (`35/35`, `309.2` tok)** | Parity with `0` leaks & `[#seq]` marks (`flat_unfiltered` leaked `4/12`) |
 | Retrieval static vs. revisable Eq. (1) objective | `0.9362` (`35` groups, `0%` reassign) | **`1.2868` (`5` groups, `max=12`)** | **`+0.3506`**, `55/60 (91.7%)` reassigned |
-| Retrieval full-coverage est. tokens *(sweep, cap `2000`)* | `115.3` (active raw, no headers) | `573.7` (with `[#seq]` headers + `q08` cap) | Includes `q08` unreachable cap penalty; fixed-budget mean is `457.2` tok |
+| Retrieval full-coverage est. tokens *(budget sweep)* | `115.3` (active raw, no headers) | **`271.3`** (with `[#seq]` marks) | **`-52.7%`** vs v0.2.0 (`573.7` tok) |
 
 ---
 
@@ -49,15 +49,15 @@ Evaluated directly against `ai-hyz/MemoryAgentBench` (`Conflict_Resolution`, 8 s
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `6k_sh` | 100 | 100 | 100 | 100 *(100)* | 100 *(0)* | `1 ms` |
 | `6k_mh` | 100 | 11 | 38 | 100 *(100)* | 96 *(0)* | `1 ms` |
-| `32k_sh` | 100 | 100 | 100 | 99 *(100)* | 97 *(0)* | `7 ms` |
+| `32k_sh` | 100 | 100 | 100 | 99 *(100)* | 97 *(0)* | `6 ms` |
 | `32k_mh` | 100 | 6 | 15 | 96 *(96)* | 83 *(0)* | `7 ms` |
-| `64k_sh` | 100 | 99 | 100 | 98 *(99)* | 97 *(0)* | `15 ms` |
-| `64k_mh` | 100 | 4 | 16 | 97 *(99)* | 88 *(0)* | `15 ms` |
-| `262k_sh` | 100 | 98 | 100 | 97 *(99)* | 95 *(0)* | `66 ms` |
-| `262k_mh` | 100 | 9 | 13 | 95 *(98)* | 65 *(0)* | `67 ms` |
-| **Pooled** | **800** | **427 (53.4%)** | **482 (60.3%)** | **782 (97.8%) *(791/800)*** | **721 (90.1%) *(0/800)*** | `1–67 ms` |
+| `64k_sh` | 100 | 99 | 100 | 98 *(99)* | 97 *(0)* | `14 ms` |
+| `64k_mh` | 100 | 4 | 16 | 97 *(99)* | 88 *(0)* | `13 ms` |
+| `262k_sh` | 100 | 98 | 100 | 97 *(99)* | 95 *(0)* | `57 ms` |
+| `262k_mh` | 100 | 9 | 13 | 95 *(98)* | 65 *(0)* | `57 ms` |
+| **Pooled** | **800** | **427 (53.4%)** | **482 (60.3%)** | **782 (97.8%) *(791/800)*** | **721 (90.1%) *(0/800)*** | `1–57 ms` |
 
-> **v0.2.0 Stage II fallback:** Unmatched lines from `MemoryAgentBench` (lines outside the frozen 35 templates) are now indexed as `[unmatched-ctx]` inside `fact_graph.rs` with superseded `(subj, old_obj)` and sequence guards (`120`-token cap). It triggered on **`10/800`** residual queries (`36` fallback lines), lifting deterministic reachability **`719 → 721` (`+2`)** while keeping stale contamination at **`0/800`**.
+> **v0.2.0 Stage II fallback:** Unmatched lines from `MemoryAgentBench` (lines outside the frozen 35 templates) are now indexed as `[unmatched-ctx]` inside `fact_graph.rs` with superseded `(subj, old_obj)` and sequence guards (`120`-token cap). It triggered on **`10/800`** residual queries (**`40`** fallback lines in v0.2.1; `36` in v0.2.0), lifting deterministic reachability **`719 → 721` (`+2`)** while keeping stale contamination at **`0/800`**.
 
 > **Why is Append-Only KG's substring hit higher than Axiomem's (`782` vs `721`)?** Because `Append-Only KG` leaves **`791/800` (98.9%)** of subgraphs contaminated with overwritten contradictory facts. For example, on `262k_sh_08` (*"Who founded Shingon Buddhism?"*), the dataset asserts `Kūkai` at `#8531` and later overwrites it with `William Waynflete` at `#10514`, yet the benchmark's gold label remains `Kūkai` (consistent with the `67` ambiguous/stale golds reported in `arXiv:2610.09193v1`). Similarly, on `262k_mh_04` (*Valmiki*), a later overwrite breaks the bridge to `Ramayana`. Axiomem **faithfully enforces last-write-wins (`0/800` stale facts)**.
 
@@ -138,44 +138,45 @@ Twelve real SQLite `TeamStore` cases covering CPython `#132888` 3-slice lifecycl
 
 ## 5. Correlated Collaboration Stream Retrieval (`xMemory` Track 6, `60` Events × `12` Queries)
 
-### 5A. Deterministic Retrieval Evaluation (`axiomem-retrieval` Rust Engine)
+### 5A. Deterministic Retrieval Evaluation (`axiomem-retrieval` v0.2.1 Rust Engine)
 
-Evaluated deterministically using the exact Rust `axiomem-retrieval` engine (`budget=600`, `max_backbone_components=8`, `flat_topk=8`, `max_group_size=12`) over [correlated_collab_stream.json](datasets/retrieval/correlated_collab_stream.json) (`53` active / `7` superseded or retired, `17` active `cache_sharding` events, `22` near-duplicate checkpoints). Design rationale: [docs/xmemory-integration.md](../docs/xmemory-integration.md).
+Evaluated deterministically using the exact Rust `axiomem-retrieval` engine (`budget=600`, `max_backbone_components=8`, `flat_topk=8`, `max_group_size=12`, `RenderStyle::Compact` for `xmemory_*`, `[raw #seq topic] text` unchanged for `flat_topk_*`) over [correlated_collab_stream.json](datasets/retrieval/correlated_collab_stream.json) (`53` active / `7` superseded or retired, `17` active `cache_sharding` events, `22` near-duplicate checkpoints). Design rationale: [docs/xmemory-integration.md](../docs/xmemory-integration.md).
 
 | Arm | Units Covered | Full-Query Cov. | `2+`-Hit Density | Stale Leaks *(Terms)* | Avg. Est. Tokens | Stage II Expanded |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `flat_topk_rag` *(unfiltered)* | `35/35 (100.0%)` | `12/12` | `12/12 (100%)` | **`4/12 (7 terms)`** | `313.2` | `4/4` |
 | `flat_topk_active` *(active-only raw)* | `35/35 (100.0%)` | `12/12` | `12/12 (100%)` | `0/12 (0)` | `317.7` | `4/4` |
 | `rolling_summary` *(167-word prose)* | `18/35 (51.4%)` | `5/12` | `6/12 (50%)` | `0/12 (0)` | `314.0` | `0/4` |
-| `xmemory_static` *(no split/merge)* | `34/35 (97.1%)` | `11/12` | `12/12 (100%)` | `0/12 (0)` | `412.0` | `4/4` |
-| **`axiomem_xmemory` *(split+merge+detach)*** | **`34/35 (97.1%)`** | **`11/12`** | **`12/12 (100%)`** | **`0/12 (0)`** | **`457.2`** | **`4/4`** |
+| `xmemory_static` *(no split/merge)* | `35/35 (100.0%)` | `12/12` | `12/12 (100%)` | `0/12 (0)` | `289.7` | `4/4` |
+| **`axiomem_xmemory` *(TF-IDF, Compact)*** | **`35/35 (100.0%)`** | **`12/12`** | **`12/12 (100%)`** | **`0/12 (0)`** | **`309.2`** | **`4/4`** |
+| **`xmemory_hybrid_dense` *(Hybrid, Compact)*** | **`35/35 (100.0%)`** | **`12/12`** | **`12/12 (100%)`** | **`0/12 (0)`** | **`321.7`** | **`4/4`** |
 
-- **Hierarchy quality (Eq. 1–3):** `xmemory_revisable` attains `5` balanced active groups (`max_group_len=12`, `avg=10.6`, `sparsity=0.9839`, `sem=0.3029`, **`objective=1.2868`**) with `55/60 (91.7%)` dynamic reassignments and `7/7` detached superseded records — versus `xmemory_static` (`35` fragmented groups, `avg=1.51`, `sparsity=0.3840`, `objective=0.9362`).
-- **Category recall (`axiomem_xmemory` vs `rolling_summary`):** `multi_hop` `10/10` vs `8/10`, `temporal` `9/9` vs `2/9`, `subtle_constraint` `8/9` vs `1/9`, `conflict_update` `7/7` vs `7/7`.
-- **Honest zero-LLM boundary (`q08`):** Pure lexical `CoverageUncertaintyEstimator` selects `raw #44` instead of `e46.segment_detail` on `q08` (`missing: sev-2`) because `e46.text` already covers the domain words (`security`, `reviewer`, `veto`, `release`, `gate`, `promotion`), while the remaining uncovered words are `under`, `exact`, and `condition` (`raw #44` matched `"exact"`, whereas `e46.segment_detail` contained none of the three, giving `delta_u = 0`). Pluggable `UncertaintyEstimator` adapters can add neural/LLM-entropy stopping without changing `axiomem-core` or ontology rules. Meanwhile, `axiomem_xmemory`'s `457.2` avg tokens include per-component `[#seq] (kind, id=..., by=..., seg=..., tags=[...])` Maker's Mark headers omitted by raw `flat_topk_active`.
+- **Hierarchy quality (Eq. 1–3):** `axiomem_xmemory` (`TfIdf`) attains `5` balanced active groups (`max_group_len=12`, `avg=10.6`, `sparsity=0.9839`, `sem=0.3029`, **`objective=1.2868`**) with `55/60 (91.7%)` dynamic reassignments and `7/7` detached superseded records — versus `xmemory_static` (`35` fragmented groups, `avg=1.51`, `sparsity=0.3840`, `objective=0.9362`). `xmemory_hybrid_dense` (`TfIdf` + 256-dim contiguous `SemanticHashDenseEmbedder`) forms `7` groups (`max_group_len=12`, `sparsity=0.7586`, `sem=0.3799`, `objective=1.1385`, `52/60` reassigned).
+- **`q08` solved with zero dataset hardcoding:** Direct `MemoryComponent::detail_entry_ids` linkage + dual-channel `CoverageUncertaintyEstimator` (`U_lex` + anchored `U_spec` specificity deficit) expands `e46-detail` on `q08` (`rev_sec`, `sev-2`, `sbom-sha256` -> **`3/3`**) while `RenderStyle::Compact` (`[#seq] id: text`) + Stage I tail pruning (`min_relative_component_score = 0.18`) cuts `axiomem_xmemory` from `457.2` to **`309.2` avg tokens** (strictly below `flat_topk_active` `317.7`!).
+- **Category recall (`axiomem_xmemory` / `xmemory_hybrid_dense` vs `rolling_summary`):** `multi_hop` `10/10` vs `8/10`, `temporal` `9/9` vs `2/9`, `subtle_constraint` `9/9` vs `1/9`, `conflict_update` `7/7` vs `7/7`.
 
-### 5B. Fresh Live Isolated QA (`12 × 4 = 48` `model="flash"` Calls, `0` Errors, v0.2.0)
+### 5B. Fresh Live Isolated QA (`12 × 5 = 60` `model="flash"` Calls, `0` Errors, v0.2.1)
 
 | Arm | Unit Recall *(Strict Substring)* | Full-Query Acc. | Abstained (`UNKNOWN`) | Stale Term Leaks *(Terms)* | Avg. Ctx Tokens | Avg. Cited IDs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `flat_topk_unfiltered` | `33/35 (94.3%)` | `10/12` | `0/12` | **`1/12 (1)`*** | `313.2` | `2.50` |
+| `flat_topk_unfiltered` | `34/35 (97.1%)` | `11/12` | `0/12` | **`1/12 (2)`*** | `313.2` | `2.50` |
 | `flat_topk_active` | `33/35 (94.3%)` | `10/12` | `0/12` | `0/12 (0)` | `317.7` | `2.50` |
-| `rolling_summary` | **`12/35 (34.3%)`** | **`4/12`** | **`7/12`** | `0/12 (0)` | `314.0` | `0.00` |
-| **`xmemory_revisable`** | **`31/35 (88.6%)`** | **`10/12`** | **`1/12`** | **`0/12 (0)`** | **`457.2`** | **`3.58`** |
+| `rolling_summary` | **`14/35 (40.0%)`** | **`5/12`** | **`7/12`** | `0/12 (0)` | `314.0` | `0.00` |
+| **`xmemory_revisable` *(TF-IDF, Compact)*** | **`34/35 (97.1%)`** | **`11/12`** | **`0/12`** | **`0/12 (0)`** | **`309.2`** | **`4.42`** |
+| **`xmemory_hybrid_dense` *(Hybrid, Compact)*** | **`33/35 (94.3%)`** | **`10/12`** | **`0/12`** | **`0/12 (0)`** | **`321.7`** | **`4.50`** |
 
-*\*Note on live nuance:*
-- In `flat_topk_unfiltered`, `q02` mentioned `cohort_alpha` parenthetically (`"replacing retired e39 / cohort_alpha"`), so `flash` resisted **all** false active-truth endorsements even though `4/12` raw contexts contained stale terms.
-- On `q04`, **`xmemory_revisable` hit `3/3` (`90-day` included)**, whereas both `flat_topk_*` arms dropped `90-day` (`2/3`).
-- On `q11`, all 3 retrieval arms wrote `"16 active shards"` (semantic hit, strict substring miss on `"16 shards"`).
-- On `q08`, `xmemory_revisable` **cleanly abstained (`UNKNOWN`)** rather than hallucinating when lexical Stage II did not expand `e46.segment_detail`.
-- `xmemory_revisable` achieved the **highest grounding citation density (`3.58` Maker's Mark IDs/query)** vs `2.50` (`flat_topk_*`) and `0.00` (`rolling_summary`), while `rolling_summary` collapsed to `UNKNOWN` on **7/12** queries (`q03`–`q09`).
+*\*Per-query notes:*
+- **`q08` breakthrough:** Both `xmemory_revisable` and `xmemory_hybrid_dense` jumped from `UNKNOWN` (v0.2.0) to **`3/3` exact** (`rev_sec`, `sev-2`, `sbom-sha256`), lifting `xmemory_revisable` live recall **`31/35 (88.6%) → 34/35 (97.1%)` (`+8.5 pp`)** with **`0/12` abstentions** and **the lowest token cost of all 5 arms (`309.2` tok)**.
+- **Strict-substring phrasing misses (semantic hits):** On `q04`, `flat_topk_unfiltered`, `xmemory_revisable`, and `xmemory_hybrid_dense` answered exact start/cutoff dates (`2026-09-14` / `2026-12-13`) without repeating `"90-day"` (`2/3` strict); on `q05`, `flat_topk_active` wrote `"16-shard"` instead of `"16 shards"`; on `q11`, `flat_topk_active` and `xmemory_hybrid_dense` wrote `"16 active shards"`. Semantically, both `xmemory_revisable` and `xmemory_hybrid_dense` answered **`12/12`** correctly.
+- **Stale leaks:** `flat_topk_unfiltered` repeated `/v1/token` and `3000ms` parenthetically on `q10` (`"replacing /v1/token"`, `"replacing 3000ms"`); `flash` resisted endorsing them as active truth, while both `xmemory_*` arms prevented stale terms from ever entering the prompt (`0/12` context leaks, `0/12` answer leaks).
+- **Citation grounding:** `xmemory_hybrid_dense` (**`4.50` cited IDs/query**) and `xmemory_revisable` (**`4.42`**) substantially outperform `flat_topk_*` (`2.50`) and `rolling_summary` (`0.00`, collapsing to `UNKNOWN` on `q03`–`q09`).
 
 ---
 
 ## 6. Reproducing These Numbers
 
 ```bash
-# 1. Build unified release binaries (includes `axiomem search`, `query-facts`, `resume --brief`, and stream evaluator)
+# 1. Build unified release binaries (includes `axiomem search --embedder`, `query-facts`, `resume --brief`, and stream evaluator)
 cargo build --release
 cargo build --release -p axiomem-bench --example eval_correlated_stream
 
@@ -183,10 +184,10 @@ cargo build --release -p axiomem-bench --example eval_correlated_stream
 python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 
-# 3. Fetch pinned MemoryAgentBench Conflict_Resolution (cached under /tmp) and build v0.2.0 eval bundle
+# 3. Fetch pinned MemoryAgentBench Conflict_Resolution (cached under /tmp) and build v0.2.1 eval bundle
 /usr/bin/python3 -B benchmarks/scripts/prepare_public_eval.py
 
-# 4. Score deterministic + live results into benchmarks/results/public_comparison_v0.2.0.json
-#    (uses /tmp/axiomem_eval_raw_outputs_v011.json carried forward unless --raw points to a fresh flash run)
+# 4. Score deterministic + live results into benchmarks/results/public_comparison_v0.2.1.json
+#    (uses /tmp/axiomem_correlated_live_flash_v021.json + v0.1.1 carried-forward MAB/handoff live outputs)
 /usr/bin/python3 -B benchmarks/scripts/score_public_eval.py
 ```

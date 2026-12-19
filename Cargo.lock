@@ -82,7 +82,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "axiomem-bench"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axiomem-core",
  "axiomem-ontology",
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "axiomem-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axiomem-bench",
  "axiomem-core",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "axiomem-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axiomem-ontology",
  "chrono",
@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "axiomem-ontology"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "axiomem-retrieval"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axiomem-core",
  "axiomem-ontology",
@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "axiomem-sdk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axiomem-core",
  "axiomem-ontology",

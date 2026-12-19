@@ -45,7 +45,7 @@ flowchart TD
 | `ontologies/` | Declarative JSON ontologies (`work.ontology.json`, `evidence.ontology.json`). |
 | `crates/axiomem-ontology` | Pure-Rust typed, stratified Datalog reasoner with deterministic Proof DAG explanations (`explain`). |
 | `crates/axiomem-core` | Local SQLite append-only store (`rusqlite` bundled), SHA-256 hash chain, dual-graph projection, domain assurance, scoped adoption, and causal `trace` engine. |
-| `crates/axiomem-retrieval` | Zero-LLM `xMemory`-inspired hierarchical memory, Fano-bounded grouping (`n_max=12`), supersession detachment, and Stage I/II adaptive retrieval with pluggable `Embedder` & `UncertaintyEstimator` traits. |
+| `crates/axiomem-retrieval` | Zero-LLM `xMemory`-inspired hierarchical memory, Fano-bounded grouping (`n_max=12`), supersession detachment, direct `detail_entry_ids` Stage II specificity expansion, `RenderStyle::Compact`, and native contiguous dense/hybrid `Embedder` backends (`TfIdf`, `Dense`, `Hybrid`, `PrecomputedDenseEmbedder`) + `UncertaintyEstimator` traits. |
 | `crates/axiomem-sdk` | Ergonomic Rust Agent SDK (`Insert` / `Update` / `Amend` / `Query` + `search`) + universal LLM tool JSON Schemas & dispatcher. |
 | `crates/axiomem-bench` | Native Rust 6-track benchmark & regression-tracking engine (`ontology`, `provenance`, `dirty_rdf`, `handoff`, `invariants`, `retrieval`). |
 | `crates/axiomem-cli` | `axiomem` binary (`init`, `insert`, `update`, `amend`, `write`, `query`, `search`, `trace`, `verify`, `demo`, `bench`, and built-in stdio `mcp` server). |
@@ -81,7 +81,7 @@ python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-Every run executes in under **1 second** (release build), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all 39 metrics against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`). See [benchmarks/PUBLIC_COMPARISON.md](benchmarks/PUBLIC_COMPARISON.md) for the v0.2.0 `MemoryAgentBench`, correlated-stream `xMemory`, and 4-arm multi-agent handoff comparison.
+Every run executes in under **1 second** (release build, `973ms`), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all **39 metrics (`39/39 = 1.0000`)** against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`). See [benchmarks/PUBLIC_COMPARISON.md](benchmarks/PUBLIC_COMPARISON.md) and [v0.2.1 JSON](benchmarks/results/public_comparison_v0.2.1.json) for the `MemoryAgentBench`, correlated-stream `xMemory` (TF-IDF + Hybrid dense), and 4-arm multi-agent handoff comparison.
 
 *(These checks validate Axiomem's rules, adapters, storage, and handoff contracts; they do not claim official `AutoOntologyBench` or LLM-prompting leaderboard scores.)*
 
@@ -110,8 +110,8 @@ cargo build --release
 # Human-friendly causal timeline + Maker's Mark lineage tree (read-only, no actor required)
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
 
-# Zero-LLM xMemory hierarchical search (excludes superseded/voided records as active truth)
-./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --compact
+# Zero-LLM xMemory hierarchical search (Compact [#seq] output by default; supports --embedder tfidf|dense|hybrid and --verbose-context)
+./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --embedder hybrid --compact
 ```
 
 ### 3. Connect Any Python Agent
@@ -155,12 +155,12 @@ The MCP server exposes 4 category-enforced tools: `axiomem_query`, `axiomem_inse
 
 ## Scope & Security Boundaries
 
-Axiomem v0.2.0 is intentionally focused as a **local-first, single-team SQLite substrate**:
+Axiomem v0.2.1 is intentionally focused as a **local-first, single-team SQLite substrate**:
 
 - **Host-bound identity**: Actor identity is assigned by the trusted host via CLI arguments, SDK session creation, or MCP startup flags — never inside event payloads.
 - **Shared team visibility**: All members of a single SQLite store can read all records inside that file. Do not store secrets, credentials, or cross-tenant confidential data in the same database.
 - **Hash chain ≠ external PKI**: The SHA-256 chain detects accidental corruption and casual edits, and SQLite triggers block `UPDATE`/`DELETE`, but someone with full filesystem control over the DB file can rewrite the entire file from genesis unless anchored externally.
-- **Non-goals in v0.2.0**: Distributed multi-master sync, member-level encryption, built-in cloud/neural embedding backends (v0.2.0 ships local zero-LLM TF-IDF + coverage uncertainty with pluggable traits), or executing external side effects (deployments, emails, payments).
+- **Non-goals in v0.2.1**: Distributed multi-master sync, member-level encryption, built-in cloud/neural embedding models (v0.2.1 ships local zero-LLM TF-IDF, `SemanticHashDenseEmbedder`, `HybridEmbedder`, and `PrecomputedDenseEmbedder` with pluggable `Embedder`/`UncertaintyEstimator` traits), or executing external side effects (deployments, emails, payments).
 
 See [SECURITY.md](SECURITY.md) and [docs/architecture.md](docs/architecture.md) for details.
 

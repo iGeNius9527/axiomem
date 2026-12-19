@@ -14,7 +14,7 @@ use axiomem_core::{
     TeamStore, TraceReport,
 };
 use axiomem_ontology::sha256_hex_bytes;
-use axiomem_retrieval::{RetrievalConfig, TeamMemoryIndex};
+use axiomem_retrieval::{EmbedderMode, RenderStyle, RetrievalConfig, TeamMemoryIndex};
 use serde_json::{json, Value};
 
 pub use tools::{dispatch_tool_call, tool_definitions};
@@ -124,13 +124,35 @@ impl AgentSession {
     }
 
     /// Runs zero-LLM two-stage hierarchical memory retrieval (xMemory) over the
-    /// projected world at `(at, known)` within the requested token budget (`1..=8000`).
+    /// projected world at `(at, known)` within the requested token budget (`1..=8000`),
+    /// defaulting to [`EmbedderMode::TfIdf`] and [`RenderStyle::Compact`].
     pub fn search(
         &self,
         query: &str,
         budget: Option<usize>,
         at: Option<usize>,
         known: Option<usize>,
+    ) -> Result<Value, AxiomemError> {
+        self.search_with_options(
+            query,
+            budget,
+            at,
+            known,
+            EmbedderMode::TfIdf,
+            RenderStyle::Compact,
+        )
+    }
+
+    /// Runs zero-LLM two-stage hierarchical memory retrieval (xMemory) with explicit
+    /// embedder backend (`tfidf`, `dense`, `hybrid`) and rendering style (`compact`, `verbose`).
+    pub fn search_with_options(
+        &self,
+        query: &str,
+        budget: Option<usize>,
+        at: Option<usize>,
+        known: Option<usize>,
+        embedder_mode: EmbedderMode,
+        render_style: RenderStyle,
     ) -> Result<Value, AxiomemError> {
         let effective_budget = budget.unwrap_or(250);
         require(
@@ -140,15 +162,18 @@ impl AgentSession {
         let (head, t, k, world) = self.store.project_world(at, known)?;
         let config = RetrievalConfig {
             default_token_budget: effective_budget,
+            render_style,
             ..RetrievalConfig::default()
         };
-        let result =
-            TeamMemoryIndex::from_world(&world, config).search(query, Some(effective_budget));
+        let result = TeamMemoryIndex::from_world_with_mode(&world, config, embedder_mode)
+            .search(query, Some(effective_budget));
         Ok(json!({
             "actor": self.store.actor(),
             "head": head,
             "at": t,
             "known": k,
+            "embedder": embedder_mode.as_str(),
+            "render_style": render_style.as_str(),
             "data": result.to_compact_json(),
         }))
     }
@@ -719,12 +744,105 @@ mod tests {
             "expected cp1 active at seq 3 in {hist_ids:?}"
         );
 
-        // Budget and missing-target validation.
+        // Budget, embedder, and missing-target validation.
         assert!(b.search("task1", Some(0), None, None).is_err());
         assert!(b.search("task1", Some(8001), None, None).is_err());
         assert!(b
             .dispatch_tool_call("axiomem_query", json!({"kind": "search"}))
             .is_err());
+        assert!(b
+            .dispatch_tool_call(
+                "axiomem_query",
+                json!({"kind": "search", "target": "task1", "embedder": "bogus"})
+            )
+            .is_err());
+        assert!(b
+            .dispatch_tool_call(
+                "axiomem_query",
+                json!({"kind": "search", "target": "task1", "verbose_context": "yes"})
+            )
+            .is_err());
+
+        // Embedder modes (`tfidf`, `dense`, `hybrid`) and compact vs verbose rendering.
+        assert_eq!(search_res["embedder"], "tfidf");
+        assert_eq!(search_res["render_style"], "compact");
+        for (mode_str, mode_enum) in [
+            ("tfidf", EmbedderMode::TfIdf),
+            ("dense", EmbedderMode::Dense),
+            ("hybrid", EmbedderMode::Hybrid),
+        ] {
+            let direct = b
+                .search_with_options(
+                    "Final spec task1",
+                    Some(250),
+                    None,
+                    None,
+                    mode_enum,
+                    RenderStyle::Compact,
+                )
+                .unwrap();
+            assert_eq!(direct["embedder"], mode_str);
+            assert_eq!(direct["render_style"], "compact");
+            let via_mcp = b
+                .dispatch_tool_call(
+                    "axiomem_query",
+                    json!({
+                        "kind": "search",
+                        "target": "Final spec task1",
+                        "budget": 250,
+                        "embedder": mode_str,
+                        "verbose_context": false,
+                    }),
+                )
+                .unwrap();
+            assert_eq!(via_mcp["embedder"], mode_str);
+            assert_eq!(via_mcp["render_style"], "compact");
+            assert_eq!(via_mcp["data"], direct["data"]);
+            let ids: Vec<&str> = direct["data"]["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|c| c["id"].as_str())
+                .collect();
+            assert!(
+                ids.contains(&"art1"),
+                "expected art1 in {mode_str} mode: {ids:?}"
+            );
+            assert!(
+                !ids.contains(&"cp1"),
+                "cp1 must stay excluded in {mode_str} mode: {ids:?}"
+            );
+        }
+
+        let verbose_res = b
+            .dispatch_tool_call(
+                "axiomem_query",
+                json!({
+                    "kind": "search",
+                    "target": "Final spec task1",
+                    "budget": 400,
+                    "embedder": "hybrid",
+                    "verbose_context": true,
+                }),
+            )
+            .unwrap();
+        let compact_hybrid = b
+            .search_with_options(
+                "Final spec task1",
+                Some(400),
+                None,
+                None,
+                EmbedderMode::Hybrid,
+                RenderStyle::Compact,
+            )
+            .unwrap();
+        assert_eq!(verbose_res["embedder"], "hybrid");
+        assert_eq!(verbose_res["render_style"], "verbose");
+        assert!(
+            verbose_res["data"]["estimated_tokens"].as_u64().unwrap()
+                > compact_hybrid["data"]["estimated_tokens"].as_u64().unwrap(),
+            "expected verbose rendering to use more tokens than compact rendering"
+        );
 
         let trace = client.trace(None, None, None, None).unwrap();
         assert_eq!(trace.header.head, 8);

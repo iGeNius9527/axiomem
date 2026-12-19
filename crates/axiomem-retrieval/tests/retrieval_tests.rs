@@ -1,10 +1,15 @@
 use axiomem_core::demo::research_scenario;
 use axiomem_core::TeamStore;
+use axiomem_ontology::sha256_hex_bytes;
 use axiomem_retrieval::{
-    estimate_tokens, search_store, tokenize, ComponentKind, CoverageUncertaintyEstimator, Embedder,
-    FactStreamIndex, FactTriple, HierarchicalMemory, MemoryComponent, RawEntry, RetrievalConfig,
-    Segment, SparseVec, StopReason, TeamMemoryIndex, TfIdfCharWordEmbedder, UncertaintyEstimator,
+    estimate_tokens, search_store, search_store_with_mode, stem_token, tokenize, ComponentKind,
+    CoverageUncertaintyEstimator, Embedder, EmbedderMode, FactStreamIndex, FactTriple,
+    FnDenseEmbedder, HierarchicalMemory, HybridEmbedder, MemoryComponent, PrecomputedDenseEmbedder,
+    RawEntry, RenderStyle, RetrievalConfig, Segment, SemanticHashDenseEmbedder, SparseVec,
+    StopReason, TeamMemoryIndex, TfIdfCharWordEmbedder, UncertaintyEstimator,
 };
+use std::collections::BTreeMap;
+use std::str::FromStr;
 use tempfile::tempdir;
 
 fn make_component(
@@ -24,6 +29,7 @@ fn make_component(
         active: true,
         tags: vec![],
         embedding: embedder.embed(text),
+        detail_entry_ids: vec![],
     }
 }
 
@@ -607,4 +613,254 @@ fn test_fact_stream_index_and_dense_embedder_plugin() {
     let dense = TinyDenseEmbedder;
     assert_eq!(dense.embed("alpha").cosine(&dense.embed("alpha test")), 1.0);
     assert_eq!(dense.embed("alpha").cosine(&dense.embed("beta")), 0.0);
+}
+
+#[test]
+fn test_stage2_expands_direct_component_detail_when_summary_echoes_query() {
+    let summary = "Security reviewer published binding promotion veto conditions for staging.";
+    let detail = "Veto activates on any open high-severity CVE-2026-4411 (CVSS 8.4) or missing FIPS-140 attestation.";
+    let sibling_dup =
+        "Security reviewer published binding promotion veto conditions for staging run #02.";
+    let unrelated = "Office cafeteria updated Friday lunch menu 2026-10-02 with seasonal soup.";
+    let query = "Under what exact conditions does the reviewer veto promotion?";
+
+    let corpus = [summary, detail, sibling_dup, unrelated];
+    let embedder = TfIdfCharWordEmbedder::fit(&corpus);
+    let cov = CoverageUncertaintyEstimator::from_corpus(&corpus);
+
+    // Boundary & monotonicity invariants.
+    assert_eq!(cov.uncertainty("", &[summary]), 0.0);
+    let u0 = cov.uncertainty(query, &[]);
+    let u1 = cov.uncertainty(query, &[summary]);
+    let u2 = cov.uncertainty(query, &[summary, detail]);
+    let u3 = cov.uncertainty(query, &[summary, detail, unrelated]);
+    assert!((u0 - 1.0).abs() < 1e-6);
+    assert!(
+        u1 > 0.25,
+        "summary echo should leave specificity deficit: {u1}"
+    );
+    assert!(
+        u2 < u1,
+        "anchored detail must reduce specificity uncertainty: {u2} < {u1}"
+    );
+    assert!(
+        u3 <= u2 + 1e-6,
+        "uncertainty must be monotonically non-increasing"
+    );
+    assert!(
+        (cov.uncertainty(query, &[summary, unrelated]) - u1).abs() < 1e-6,
+        "unrelated filler with zero anchor must contribute delta_u = 0"
+    );
+
+    let mut mem = HierarchicalMemory::new(RetrievalConfig {
+        default_token_budget: 250,
+        min_uncertainty_reduction: 0.01,
+        ..RetrievalConfig::default()
+    });
+    mem.set_embedder(embedder.clone());
+
+    let mut comp = make_component("gate-rule", 10, "seg:gate", summary, &embedder);
+    comp.detail_entry_ids = vec!["gate-detail".into()];
+    mem.insert_component(comp);
+    mem.add_raw_entry(RawEntry {
+        id: "gate-detail".into(),
+        seq: 10,
+        timestamp: String::new(),
+        topic: "gate".into(),
+        text: detail.into(),
+        active: true,
+    });
+    mem.add_raw_entry(RawEntry {
+        id: "gate-dup".into(),
+        seq: 11,
+        timestamp: String::new(),
+        topic: "gate".into(),
+        text: sibling_dup.into(),
+        active: true,
+    });
+    mem.add_raw_entry(RawEntry {
+        id: "gate-noise".into(),
+        seq: 12,
+        timestamp: String::new(),
+        topic: "gate".into(),
+        text: unrelated.into(),
+        active: true,
+    });
+    mem.add_segment(Segment {
+        id: "seg:gate".into(),
+        topic: "gate".into(),
+        start_seq: 10,
+        end_seq: 12,
+        raw_entry_ids: vec!["gate-detail".into(), "gate-dup".into(), "gate-noise".into()],
+        text: String::new(),
+    });
+
+    let res = mem.search(query, Some(250));
+    assert!(
+        res.expanded_entries.iter().any(|e| e.id == "gate-detail"),
+        "expected Tier 1 direct detail entry to expand despite summary echo: {res:?}"
+    );
+    assert!(
+        res.expanded_entries.iter().all(|e| e.id != "gate-dup"),
+        "expected Tier 2 near-duplicate sibling to be suppressed"
+    );
+    assert!(
+        res.expanded_entries.iter().all(|e| e.id != "gate-noise"),
+        "expected zero-anchor filler to be excluded"
+    );
+    assert!(res.rendered_context.contains("CVE-2026-4411"));
+    assert!(res.rendered_context.contains("[#10] gate-detail:"));
+}
+
+#[test]
+fn test_compact_vs_verbose_render_style_reduces_tokens_and_preserves_makers_marks() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("render_style.db");
+    research_scenario().apply(&db_path, None).unwrap();
+    let store = TeamStore::open(&db_path, "lead").unwrap();
+
+    let compact = search_store(
+        &store,
+        "removeA sampleA cohort C labC corrected report",
+        Some(24),
+        Some(24),
+        RetrievalConfig {
+            render_style: RenderStyle::Compact,
+            default_token_budget: 400,
+            ..RetrievalConfig::default()
+        },
+    )
+    .unwrap();
+    let verbose = search_store(
+        &store,
+        "removeA sampleA cohort C labC corrected report",
+        Some(24),
+        Some(24),
+        RetrievalConfig {
+            render_style: RenderStyle::Verbose,
+            default_token_budget: 400,
+            ..RetrievalConfig::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(compact.render_context(), compact.rendered_context);
+    assert_eq!(verbose.render_context_verbose(), verbose.rendered_context);
+    assert!(
+        compact.estimated_tokens < verbose.estimated_tokens,
+        "compact ({}) should use fewer tokens than verbose ({})",
+        compact.estimated_tokens,
+        verbose.estimated_tokens
+    );
+    assert!(compact.rendered_context.contains("[#21] removeA:"));
+    assert!(compact.rendered_context.contains("[#17] fix:"));
+    assert!(!compact.rendered_context.contains("tags=["));
+    assert!(verbose.rendered_context.contains("tags=["));
+}
+
+#[test]
+fn test_native_dense_hybrid_and_precomputed_embedders() {
+    // Verify contiguous dense storage performs zero BTreeMap entry allocations.
+    let dense_vec = SparseVec::from_dense(&[3.0, 4.0, 0.0]);
+    assert!(dense_vec.entries.is_empty());
+    assert_eq!(dense_vec.dense.len(), 3);
+    assert!((dense_vec.norm() - 1.0).abs() < 1e-6);
+    assert!((dense_vec.dense[0] - 0.6).abs() < 1e-6);
+    assert!((dense_vec.dense[1] - 0.8).abs() < 1e-6);
+
+    // EmbedderMode parsing.
+    assert_eq!(
+        EmbedderMode::from_str("tfidf").unwrap(),
+        EmbedderMode::TfIdf
+    );
+    assert_eq!(
+        EmbedderMode::from_str("dense").unwrap(),
+        EmbedderMode::Dense
+    );
+    assert_eq!(
+        EmbedderMode::from_str("hybrid").unwrap(),
+        EmbedderMode::Hybrid
+    );
+    assert!(EmbedderMode::from_str("neural").is_err());
+
+    // Stemmer morphological equivalence.
+    assert_eq!(stem_token("vetoes"), stem_token("veto"));
+    assert_eq!(stem_token("deprecation"), stem_token("deprecated"));
+    assert_eq!(stem_token("reconciled"), stem_token("reconciliation"));
+
+    // SemanticHashDenseEmbedder matches morphological variants via dense projection.
+    let corpus = [
+        "security reviewer veto policy on promotion",
+        "legacy route deprecation window started",
+        "monthly billing ledger reconciliation finished",
+        "weather forecast sunny coastal breeze",
+    ];
+    let sem_dense = SemanticHashDenseEmbedder::fit(&corpus, 256);
+    let q_veto = sem_dense.embed("reviewer vetoes");
+    assert!(q_veto.entries.is_empty() && q_veto.dense.len() == 256);
+    assert!(
+        q_veto.cosine(&sem_dense.embed(corpus[0])) > q_veto.cosine(&sem_dense.embed(corpus[3]))
+    );
+    let q_dep = sem_dense.embed("deprecated route");
+    assert!(q_dep.cosine(&sem_dense.embed(corpus[1])) > q_dep.cosine(&sem_dense.embed(corpus[3])));
+    let q_rec = sem_dense.embed("reconciled ledger");
+    assert!(q_rec.cosine(&sem_dense.embed(corpus[2])) > q_rec.cosine(&sem_dense.embed(corpus[3])));
+
+    // HybridEmbedder populates both sparse and dense channels cleanly.
+    let hybrid = HybridEmbedder::fit_default(&corpus, 256, 0.35);
+    let hv = hybrid.embed(corpus[0]);
+    assert!(!hv.entries.is_empty());
+    assert_eq!(hv.dense.len(), 256);
+    assert!((hv.norm() - 1.0).abs() < 1e-5);
+
+    // FnDenseEmbedder and PrecomputedDenseEmbedder (exact + sha256 + fallback).
+    let fn_emb = FnDenseEmbedder::new(|t: &str| {
+        if t.contains("alpha") {
+            vec![1.0, 0.0]
+        } else {
+            vec![0.0, 1.0]
+        }
+    });
+    assert!(fn_emb.embed("alpha").entries.is_empty());
+    assert!((fn_emb.embed("alpha").cosine(&fn_emb.embed("alpha 2")) - 1.0).abs() < 1e-6);
+
+    let hashed_text = "hashed document payload";
+    let mut map = BTreeMap::new();
+    map.insert("exact text".to_string(), vec![1.0, 0.0]);
+    map.insert(
+        format!("sha256:{}", sha256_hex_bytes(hashed_text.as_bytes())),
+        vec![0.0, 1.0],
+    );
+    let pre = PrecomputedDenseEmbedder::from_json_str(&serde_json::to_string(&map).unwrap())
+        .unwrap()
+        .with_fallback(Box::new(fn_emb));
+    assert!((pre.embed("exact text").cosine(&pre.embed("alpha")) - 1.0).abs() < 1e-6);
+    assert!(
+        (pre.embed(hashed_text)
+            .cosine(&SparseVec::from_dense(&[0.0, 1.0]))
+            - 1.0)
+            .abs()
+            < 1e-6
+    );
+
+    // End-to-end TeamMemoryIndex & search_store_with_mode using Hybrid mode.
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("hybrid.db");
+    research_scenario().apply(&db_path, None).unwrap();
+    let store = TeamStore::open(&db_path, "lead").unwrap();
+    let res = search_store_with_mode(
+        &store,
+        "amended cohort C retired sampleA",
+        Some(24),
+        Some(24),
+        RetrievalConfig::default(),
+        EmbedderMode::Hybrid,
+    )
+    .unwrap();
+    assert!(res.selected_components.iter().all(|c| c.id != "contrary"));
+    assert!(res.selected_components.iter().all(|c| c.id != "first"));
+    assert!(res
+        .selected_components
+        .iter()
+        .any(|c| c.id == "fix" || c.id == "removeA"));
 }

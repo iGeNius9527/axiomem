@@ -15,7 +15,8 @@ use std::fs;
 use std::path::Path;
 
 use axiomem_retrieval::{
-    estimate_tokens, ComponentKind, HierarchicalMemory, HierarchyStats, MemoryComponent, RawEntry,
+    estimate_tokens, ComponentKind, ConfiguredEmbedder, CoverageUncertaintyEstimator, Embedder,
+    EmbedderMode, HierarchicalMemory, HierarchyStats, MemoryComponent, RawEntry, RenderStyle,
     RetrievalConfig, RetrievalResult, Segment, TfIdfCharWordEmbedder,
 };
 use serde::{Deserialize, Serialize};
@@ -109,6 +110,7 @@ pub struct StreamEvalReport {
     pub rolling_summary: String,
     pub revisable_stats: HierarchyStats,
     pub static_stats: HierarchyStats,
+    pub hybrid_stats: HierarchyStats,
     pub detached_superseded_count: usize,
     pub cache_sharding_active_count: usize,
     pub queries: Vec<StreamQueryMetadata>,
@@ -132,6 +134,7 @@ pub struct StreamEvalArms {
     pub rolling_summary: Vec<StreamArmQueryResult>,
     pub xmemory_static: Vec<StreamArmQueryResult>,
     pub xmemory_revisable: Vec<StreamArmQueryResult>,
+    pub xmemory_hybrid_dense: Vec<StreamArmQueryResult>,
 }
 
 fn parse_kind(raw: &str) -> ComponentKind {
@@ -207,7 +210,33 @@ fn populate_raw_and_segments(memory: &mut HierarchicalMemory, ds: &StreamDataset
     }
 }
 
-fn build_memories(ds: &StreamDataset) -> (HierarchicalMemory, HierarchicalMemory, usize) {
+fn component_detail_ids(entry: &StreamEntry) -> Vec<String> {
+    match &entry.segment_detail {
+        Some(detail) if !detail.trim().is_empty() => vec![format!("{}-detail", entry.id)],
+        _ => Vec::new(),
+    }
+}
+
+fn search_hybrid(
+    memory: &HierarchicalMemory,
+    embedder: &ConfiguredEmbedder,
+    query: &str,
+    token_budget: usize,
+) -> RetrievalResult {
+    let (idf, default_idf) = embedder.idf_and_default();
+    let uncertainty = CoverageUncertaintyEstimator::from_idf(idf, default_idf);
+    memory.search_with(query, embedder, &uncertainty, Some(token_budget))
+}
+
+fn build_memories(
+    ds: &StreamDataset,
+) -> (
+    HierarchicalMemory,
+    HierarchicalMemory,
+    HierarchicalMemory,
+    ConfiguredEmbedder,
+    usize,
+) {
     let mut corpus: Vec<&str> = Vec::new();
     for entry in &ds.entries {
         corpus.push(entry.text.as_str());
@@ -221,11 +250,13 @@ fn build_memories(ds: &StreamDataset) -> (HierarchicalMemory, HierarchicalMemory
         }
     }
     let embedder = TfIdfCharWordEmbedder::fit(&corpus);
+    let hybrid_embedder = ConfiguredEmbedder::fit_mode(EmbedderMode::Hybrid, &corpus);
 
-    // (a) Revisable xMemory hierarchy: insert all entries, then detach every !active entry.
+    // (a) Revisable xMemory hierarchy (TF-IDF, Compact): insert all entries, then detach every !active entry.
     let mut revisable = HierarchicalMemory::new(RetrievalConfig {
         default_token_budget: STREAM_TOKEN_BUDGET,
         max_backbone_components: STREAM_MAX_BACKBONE_COMPONENTS,
+        render_style: RenderStyle::Compact,
         ..RetrievalConfig::default()
     });
     populate_raw_and_segments(&mut revisable, ds);
@@ -243,6 +274,7 @@ fn build_memories(ds: &StreamDataset) -> (HierarchicalMemory, HierarchicalMemory
             active: true,
             tags: vec![entry.topic.clone(), entry.kind.clone()],
             embedding,
+            detail_entry_ids: component_detail_ids(entry),
         });
     }
 
@@ -257,6 +289,7 @@ fn build_memories(ds: &StreamDataset) -> (HierarchicalMemory, HierarchicalMemory
     let mut static_mem = HierarchicalMemory::new(RetrievalConfig {
         default_token_budget: STREAM_TOKEN_BUDGET,
         max_backbone_components: STREAM_MAX_BACKBONE_COMPONENTS,
+        render_style: RenderStyle::Compact,
         enable_split: false,
         enable_merge: false,
         ..RetrievalConfig::default()
@@ -276,10 +309,43 @@ fn build_memories(ds: &StreamDataset) -> (HierarchicalMemory, HierarchicalMemory
             active: true,
             tags: vec![entry.topic.clone(), entry.kind.clone()],
             embedding,
+            detail_entry_ids: component_detail_ids(entry),
         });
     }
 
-    (revisable, static_mem, detached)
+    // (c) Hybrid dense+sparse xMemory hierarchy (TF-IDF + SemanticHashDenseEmbedder, Compact).
+    let mut hybrid_mem = HierarchicalMemory::new(RetrievalConfig {
+        default_token_budget: STREAM_TOKEN_BUDGET,
+        max_backbone_components: STREAM_MAX_BACKBONE_COMPONENTS,
+        render_style: RenderStyle::Compact,
+        ..RetrievalConfig::default()
+    });
+    populate_raw_and_segments(&mut hybrid_mem, ds);
+    hybrid_mem.set_embedder(embedder.clone());
+    hybrid_mem.set_configured_embedder(hybrid_embedder.clone());
+
+    for entry in &ds.entries {
+        let embedding = hybrid_embedder.embed(&entry.text);
+        hybrid_mem.insert_component(MemoryComponent {
+            id: entry.id.clone(),
+            seq: entry.seq,
+            kind: parse_kind(&entry.kind),
+            segment_id: entry.topic.clone(),
+            maker: format!("{}#{}", entry.actor, entry.seq),
+            text: entry.text.clone(),
+            active: true,
+            tags: vec![entry.topic.clone(), entry.kind.clone()],
+            embedding,
+            detail_entry_ids: component_detail_ids(entry),
+        });
+    }
+    for entry in &ds.entries {
+        if !entry.active {
+            hybrid_mem.detach_superseded(&entry.id);
+        }
+    }
+
+    (revisable, static_mem, hybrid_mem, hybrid_embedder, detached)
 }
 
 fn evaluate_context(q: &StreamQuery, context: &str) -> (usize, Vec<String>, Vec<String>) {
@@ -358,7 +424,8 @@ fn min_tokens_for_full_coverage(
 /// Evaluates all arms deterministically over `correlated_collab_stream.json`.
 pub fn evaluate_stream(datasets_dir: &Path) -> Result<StreamEvalReport, BenchError> {
     let ds = load_stream(datasets_dir)?;
-    let (revisable, static_mem, detached_superseded_count) = build_memories(&ds);
+    let (revisable, static_mem, hybrid_mem, hybrid_embedder, detached_superseded_count) =
+        build_memories(&ds);
     let cache_sharding_active_count = ds
         .entries
         .iter()
@@ -372,6 +439,7 @@ pub fn evaluate_stream(datasets_dir: &Path) -> Result<StreamEvalReport, BenchErr
     let mut rolling_res = Vec::with_capacity(ds.queries.len());
     let mut static_res = Vec::with_capacity(ds.queries.len());
     let mut revisable_res = Vec::with_capacity(ds.queries.len());
+    let mut hybrid_res = Vec::with_capacity(ds.queries.len());
 
     for q in &ds.queries {
         flat_unfiltered.push(arm_result_from_retrieval(
@@ -410,6 +478,15 @@ pub fn evaluate_stream(datasets_dir: &Path) -> Result<StreamEvalReport, BenchErr
             q,
             revisable.search(&q.question, Some(STREAM_TOKEN_BUDGET)),
         ));
+        hybrid_res.push(arm_result_from_retrieval(
+            q,
+            search_hybrid(
+                &hybrid_mem,
+                &hybrid_embedder,
+                &q.question,
+                STREAM_TOKEN_BUDGET,
+            ),
+        ));
     }
 
     Ok(StreamEvalReport {
@@ -419,6 +496,7 @@ pub fn evaluate_stream(datasets_dir: &Path) -> Result<StreamEvalReport, BenchErr
         rolling_summary: ds.rolling_summary,
         revisable_stats: revisable.stats(),
         static_stats: static_mem.stats(),
+        hybrid_stats: hybrid_mem.stats(),
         detached_superseded_count,
         cache_sharding_active_count,
         queries: ds
@@ -439,6 +517,7 @@ pub fn evaluate_stream(datasets_dir: &Path) -> Result<StreamEvalReport, BenchErr
             rolling_summary: rolling_res,
             xmemory_static: static_res,
             xmemory_revisable: revisable_res,
+            xmemory_hybrid_dense: hybrid_res,
         },
     })
 }
@@ -447,7 +526,7 @@ pub fn evaluate_stream(datasets_dir: &Path) -> Result<StreamEvalReport, BenchErr
 pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     let mut out = TrackOutput::default();
     let ds = load_stream(datasets_dir)?;
-    let (revisable, static_mem, detached_count) = build_memories(&ds);
+    let (revisable, static_mem, hybrid_mem, hybrid_embedder, detached_count) = build_memories(&ds);
     let rev_stats = revisable.stats();
     let sta_stats = static_mem.stats();
     let expected_superseded = ds.entries.iter().filter(|e| !e.active).count();
@@ -514,6 +593,8 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     let mut flat_unfiltered_leaks = 0usize;
     let mut flat_active_tok_sum = 0usize;
     let mut xmem_tok_sum = 0usize;
+    let mut hybrid_units_passed = 0usize;
+    let mut hybrid_leaks = 0usize;
 
     for q in &ds.queries {
         let fu = arm_result_from_retrieval(
@@ -556,6 +637,21 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         }
         revisable_res.push(rv);
 
+        let hy = arm_result_from_retrieval(
+            q,
+            search_hybrid(
+                &hybrid_mem,
+                &hybrid_embedder,
+                &q.question,
+                STREAM_TOKEN_BUDGET,
+            ),
+        );
+        hybrid_units_passed += hy.covered_units;
+        if !hy.stale_leaks.is_empty() {
+            hybrid_leaks += hy.stale_leaks.len();
+            out.gates.ghost_edges_after_retraction += hy.stale_leaks.len();
+        }
+
         flat_active_tok_sum +=
             min_tokens_for_full_coverage(q, |b| revisable.flat_topk_retrieve(&q.question, 60, b));
         xmem_tok_sum += min_tokens_for_full_coverage(q, |b| revisable.search(&q.question, Some(b)));
@@ -573,7 +669,7 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         recall_passed,
         total_units,
         format!(
-            "units={passed_units}/{total_units}, stage2_expanded={expansion_queries_expanded}/{expansion_queries_total}, budget={STREAM_TOKEN_BUDGET}"
+            "tfidf_units={passed_units}/{total_units}, hybrid_units={hybrid_units_passed}/{total_units}, hybrid_leaks={hybrid_leaks}, stage2_expanded={expansion_queries_expanded}/{expansion_queries_total}, budget={STREAM_TOKEN_BUDGET}"
         ),
     ));
 

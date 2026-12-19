@@ -108,6 +108,8 @@ pub fn run_stdio_server(db_path: &Path, actor: &str) -> Result<(), String> {
                 let is_brief = tool_name == "axiomem_query"
                     && (kind == Some("resume_brief")
                         || args.get("brief").and_then(Value::as_bool) == Some(true));
+                // `embedder` and `verbose_context` flow directly into `dispatch_tool_call`;
+                // keep the JSON-RPC text payload compact (single-line) for `kind='search'`.
                 let is_compact =
                     is_brief || (tool_name == "axiomem_query" && kind == Some("search"));
                 match session.dispatch_tool_call(tool_name, args) {

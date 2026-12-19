@@ -2,22 +2,29 @@
 //!
 //! - **Stage I (`select_backbone`)**: Retrieves candidate active groups/components,
 //!   expands via group kNN links, and greedily selects complementary groups and
-//!   active components maximizing Eq. (4) diversity-aware coverage plus normalized
-//!   query relevance.
-//! - **Stage II (`adaptive_expand`)**: Iteratively evaluates linked segments and
-//!   active raw entries using a pluggable [`UncertaintyEstimator`], admitting
-//!   evidence only while marginal uncertainty reduction exceeds
-//!   `config.min_uncertainty_reduction` and total tokens stay within budget.
+//!   active components maximizing relevance-gated Eq. (4) submodular coverage,
+//!   with noise-floor and relative tail pruning (`min_relative_component_score`).
+//! - **Stage II (`adaptive_expand`)**: Iteratively evaluates Tier 1 linked component
+//!   detail entries and Tier 2 segment siblings (with near-duplicate Jaccard
+//!   suppression) using a pluggable [`UncertaintyEstimator`]. The default
+//!   [`CoverageUncertaintyEstimator`] pairs lexical stem coverage (`U_lex`) with
+//!   topically anchored structured specificity (`U_spec`) so summary-echo queries
+//!   still admit concrete details without admitting unrelated filler.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::embed::{build_idf, tokenize, Embedder, SparseVec};
-use crate::hierarchy::{ComponentKind, HierarchicalMemory, HierarchyStats};
+use crate::embed::{build_idf, stem_token, tokenize, Embedder, SparseVec};
+use crate::hierarchy::{ComponentKind, HierarchicalMemory, HierarchyStats, RenderStyle};
 
 const GRAPH_EDGE_MIN_SIM: f32 = 0.15;
+const SPARSE_ABS_FLOOR: f32 = 1e-4;
+const DENSE_ABS_FLOOR: f32 = 0.08;
+const GROUP_MIN_RELATIVE_SCORE: f32 = 0.15;
+const TIER2_JACCARD_DUP_THRESHOLD: f32 = 0.62;
+const SPECIFICITY_SATURATION_RATE: f32 = 0.55;
 
 /// Deterministic character-based token estimate (`ceil(chars / 4)`).
 pub fn estimate_tokens(text: &str) -> usize {
@@ -36,8 +43,13 @@ pub trait UncertaintyEstimator: Send + Sync {
     fn uncertainty(&self, query: &str, context_texts: &[&str]) -> f32;
 }
 
-/// Pure-Rust deterministic uncertainty estimator based on IDF-weighted query
-/// term and entity-token coverage.
+/// Pure-Rust deterministic dual-channel uncertainty estimator combining:
+/// - `U_lex(q | C)`: IDF-weighted uncovered query content stems (`stem_token`).
+/// - `U_spec(q | C)`: `1 / (1 + 0.55 * M_spec(q, C))` tracking unique novel
+///   structured specificity tokens anchored by topical query overlap.
+///
+/// Preserves `U(q, &[]) == 1.0`, `U("", C) == 0.0`, and monotonic non-increase
+/// as passages are added.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoverageUncertaintyEstimator {
     idf: BTreeMap<String, f32>,
@@ -85,35 +97,217 @@ impl CoverageUncertaintyEstimator {
             base
         }
     }
+
+    fn query_stem_weights(&self, query: &str) -> BTreeMap<String, f32> {
+        let mut out: BTreeMap<String, f32> = BTreeMap::new();
+        for tok in tokenize(query) {
+            let w = self.term_weight(&tok);
+            let stem = stem_token(&tok);
+            out.entry(stem)
+                .and_modify(|prev| *prev = prev.max(w))
+                .or_insert(w);
+        }
+        out
+    }
 }
 
 impl UncertaintyEstimator for CoverageUncertaintyEstimator {
     fn uncertainty(&self, query: &str, context_texts: &[&str]) -> f32 {
-        let query_terms: BTreeSet<String> = tokenize(query).into_iter().collect();
-        if query_terms.is_empty() {
+        let query_stems = self.query_stem_weights(query);
+        if query_stems.is_empty() {
             return 0.0;
         }
-        let mut covered: BTreeSet<String> = BTreeSet::new();
-        for text in context_texts {
+        if context_texts.is_empty() {
+            return 1.0;
+        }
+
+        let query_raw_tokens: BTreeSet<String> = raw_query_token_set(query);
+        let mut covered_stems: BTreeSet<String> = BTreeSet::new();
+        let mut spec_anchor_max: BTreeMap<String, f32> = BTreeMap::new();
+
+        let beta = specificity_beta(query, query_stems.len());
+        let stem_count = query_stems.len() as f32;
+
+        for &text in context_texts {
+            let mut passage_stems: BTreeSet<String> = BTreeSet::new();
             for tok in tokenize(text) {
-                covered.insert(tok);
+                passage_stems.insert(stem_token(&tok));
+            }
+            let mut matched = 0usize;
+            for stem in query_stems.keys() {
+                if passage_stems.contains(stem) {
+                    covered_stems.insert(stem.clone());
+                    matched += 1;
+                }
+            }
+            if beta > 0.0 && matched > 0 {
+                let anchor = (matched as f32) / stem_count;
+                for spec_tok in extract_novel_specificity_tokens(text, &query_raw_tokens) {
+                    spec_anchor_max
+                        .entry(spec_tok)
+                        .and_modify(|prev| *prev = prev.max(anchor))
+                        .or_insert(anchor);
+                }
             }
         }
-        let mut total = 0.0f32;
-        let mut uncovered = 0.0f32;
-        for term in &query_terms {
-            let w = self.term_weight(term);
-            total += w;
-            if !covered.contains(term) {
-                uncovered += w;
+
+        let mut total_w = 0.0f32;
+        let mut uncovered_w = 0.0f32;
+        for (stem, &w) in &query_stems {
+            total_w += w;
+            if !covered_stems.contains(stem) {
+                uncovered_w += w;
             }
         }
-        if total <= 0.0 {
+        let u_lex = if total_w <= 0.0 {
             0.0
         } else {
-            (uncovered / total).clamp(0.0, 1.0)
+            (uncovered_w / total_w).clamp(0.0, 1.0)
+        };
+
+        if beta <= 0.0 {
+            return u_lex;
+        }
+
+        let m_spec: f32 = spec_anchor_max.values().sum();
+        let u_spec = 1.0 / (1.0 + SPECIFICITY_SATURATION_RATE * m_spec);
+        ((1.0 - beta) * u_lex + beta * u_spec).clamp(0.0, 1.0)
+    }
+}
+
+fn specificity_beta(query: &str, content_stem_count: usize) -> f32 {
+    if query.contains('?') || has_specificity_cue(query) {
+        0.35
+    } else if content_stem_count >= 3 {
+        0.20
+    } else {
+        0.0
+    }
+}
+
+fn has_specificity_cue(query: &str) -> bool {
+    const CJK_CUES: &[&str] = &[
+        "何时",
+        "什么",
+        "哪",
+        "如何",
+        "为什么",
+        "条件",
+        "阈值",
+        "具体",
+        "原因",
+        "多少",
+    ];
+    if CJK_CUES.iter().any(|cue| query.contains(cue)) {
+        return true;
+    }
+    query
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .any(|w| {
+            matches!(
+                w.to_ascii_lowercase().as_str(),
+                "when"
+                    | "what"
+                    | "which"
+                    | "how"
+                    | "why"
+                    | "where"
+                    | "who"
+                    | "under"
+                    | "exact"
+                    | "condition"
+                    | "conditions"
+                    | "criteria"
+                    | "criterion"
+                    | "threshold"
+                    | "thresholds"
+                    | "limit"
+                    | "limits"
+                    | "policy"
+                    | "rule"
+                    | "rules"
+                    | "date"
+                    | "time"
+                    | "cutoff"
+                    | "window"
+                    | "cause"
+                    | "commit"
+                    | "version"
+                    | "region"
+                    | "rate"
+                    | "timeout"
+                    | "count"
+            )
+        })
+}
+
+fn raw_query_token_set(query: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for tok in tokenize(query) {
+        out.insert(stem_token(&tok));
+        out.insert(tok);
+    }
+    for part in query.split_whitespace() {
+        let cleaned = trim_surface_token(part);
+        if !cleaned.is_empty() {
+            let lower = cleaned.to_ascii_lowercase();
+            out.insert(stem_token(&lower));
+            out.insert(lower);
         }
     }
+    out
+}
+
+fn extract_novel_specificity_tokens(
+    text: &str,
+    query_tokens: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for piece in text.split_whitespace() {
+        let cleaned = trim_surface_token(piece);
+        if cleaned.len() < 2 {
+            continue;
+        }
+        let lower = cleaned.to_ascii_lowercase();
+        let stem = stem_token(&lower);
+        if query_tokens.contains(&lower) || query_tokens.contains(&stem) {
+            continue;
+        }
+        if is_structured_specificity_token(cleaned) {
+            out.insert(lower);
+        }
+    }
+    out
+}
+
+fn trim_surface_token(raw: &str) -> &str {
+    raw.trim_matches(|c: char| {
+        matches!(
+            c,
+            '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '!' | '?' | '.' | ':'
+        )
+    })
+}
+
+fn is_structured_specificity_token(token: &str) -> bool {
+    if token.bytes().any(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    let bytes = token.as_bytes();
+    if bytes.len() >= 3 && bytes.iter().all(|b| b.is_ascii_uppercase()) {
+        return true;
+    }
+    let chars: Vec<char> = token.chars().collect();
+    for idx in 1..chars.len().saturating_sub(1) {
+        if matches!(chars[idx], '-' | '_' | '/' | ':' | '.')
+            && chars[idx - 1].is_ascii_alphanumeric()
+            && chars[idx + 1].is_ascii_alphanumeric()
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Reason why Stage II adaptive evidence expansion stopped.
@@ -201,28 +395,45 @@ pub struct RetrievalResult {
 }
 
 impl RetrievalResult {
-    /// Formats selected components and expanded evidence with `[#seq]` Maker's Marks.
+    /// Formats selected components and expanded evidence using [`RenderStyle::Compact`].
     pub fn render_context(&self) -> String {
+        self.render_context_with_style(RenderStyle::Compact)
+    }
+
+    /// Formats selected components and expanded evidence using [`RenderStyle::Verbose`].
+    pub fn render_context_verbose(&self) -> String {
+        self.render_context_with_style(RenderStyle::Verbose)
+    }
+
+    /// Formats selected components and expanded evidence in the requested [`RenderStyle`].
+    ///
+    /// Flat top-k baseline results (`selected_components.is_empty()`) keep the
+    /// `[raw #seq topic] text` format so baseline token comparisons stay consistent.
+    pub fn render_context_with_style(&self, style: RenderStyle) -> String {
         let mut lines = Vec::new();
+        let has_backbone = !self.selected_components.is_empty();
         for c in &self.selected_components {
-            let tag_suffix = if c.tags.is_empty() {
-                String::new()
-            } else {
-                format!(" tags=[{}]", c.tags.join(","))
-            };
-            lines.push(format!(
-                "[#{}] ({}, id={}, by={}, seg={}{}) {}",
-                c.seq, c.kind, c.id, c.maker, c.segment_id, tag_suffix, c.text
-            ));
+            lines.push(format_component_line(c, style));
         }
         for s in &self.expanded_segments {
-            lines.push(format!(
-                "[seg {} #{}..#{}] {}",
-                s.topic, s.start_seq, s.end_seq, s.text
+            lines.push(format_segment_line(
+                &s.id,
+                &s.topic,
+                s.start_seq,
+                s.end_seq,
+                &s.text,
+                style,
             ));
         }
         for e in &self.expanded_entries {
-            lines.push(format!("[raw #{} {}] {}", e.seq, e.topic, e.text));
+            lines.push(format_entry_line(
+                &e.id,
+                e.seq,
+                &e.topic,
+                &e.text,
+                style,
+                has_backbone,
+            ));
         }
         lines.join("\n")
     }
@@ -282,6 +493,51 @@ impl RetrievalResult {
     }
 }
 
+fn format_component_line(c: &RetrievedComponent, style: RenderStyle) -> String {
+    match style {
+        RenderStyle::Compact => format!("[#{}] {}: {}", c.seq, c.id, c.text),
+        RenderStyle::Verbose => {
+            let tag_suffix = if c.tags.is_empty() {
+                String::new()
+            } else {
+                format!(" tags=[{}]", c.tags.join(","))
+            };
+            format!(
+                "[#{}] ({}, id={}, by={}, seg={}{}) {}",
+                c.seq, c.kind, c.id, c.maker, c.segment_id, tag_suffix, c.text
+            )
+        }
+    }
+}
+
+fn format_segment_line(
+    id: &str,
+    topic: &str,
+    start_seq: usize,
+    end_seq: usize,
+    text: &str,
+    style: RenderStyle,
+) -> String {
+    match style {
+        RenderStyle::Compact => format!("[#{start_seq}..{end_seq}] {id}: {text}"),
+        RenderStyle::Verbose => format!("[seg {topic} #{start_seq}..#{end_seq}] {text}"),
+    }
+}
+
+fn format_entry_line(
+    id: &str,
+    seq: usize,
+    topic: &str,
+    text: &str,
+    style: RenderStyle,
+    has_backbone: bool,
+) -> String {
+    match style {
+        RenderStyle::Compact if has_backbone => format!("[#{seq}] {id}: {text}"),
+        _ => format!("[raw #{seq} {topic}] {text}"),
+    }
+}
+
 enum ExpansionCandidate {
     Segment {
         id: String,
@@ -290,6 +546,7 @@ enum ExpansionCandidate {
         end_seq: usize,
         text: String,
         tokens: usize,
+        tier: u8,
     },
     Entry {
         id: String,
@@ -297,6 +554,7 @@ enum ExpansionCandidate {
         topic: String,
         text: String,
         tokens: usize,
+        tier: u8,
     },
 }
 
@@ -321,16 +579,32 @@ impl ExpansionCandidate {
             | ExpansionCandidate::Entry { tokens, .. } => *tokens,
         }
     }
+
+    fn tier(&self) -> u8 {
+        match self {
+            ExpansionCandidate::Segment { tier, .. } | ExpansionCandidate::Entry { tier, .. } => {
+                *tier
+            }
+        }
+    }
 }
 
 impl HierarchicalMemory {
-    /// Runs two-stage xMemory retrieval using the internal TF-IDF embedder and
-    /// [`CoverageUncertaintyEstimator`].
+    /// Runs two-stage xMemory retrieval using the configured embedder (or default TF-IDF)
+    /// and [`CoverageUncertaintyEstimator`].
     pub fn search(&self, query: &str, token_budget: Option<usize>) -> RetrievalResult {
-        let embedder = self.embedder();
-        let uncertainty =
-            CoverageUncertaintyEstimator::from_idf(embedder.idf().clone(), embedder.default_idf());
-        self.search_with(query, embedder, &uncertainty, token_budget)
+        if let Some(configured) = self.configured_embedder() {
+            let (idf, default_idf) = configured.idf_and_default();
+            let uncertainty = CoverageUncertaintyEstimator::from_idf(idf, default_idf);
+            self.search_with(query, configured, &uncertainty, token_budget)
+        } else {
+            let embedder = self.embedder();
+            let uncertainty = CoverageUncertaintyEstimator::from_idf(
+                embedder.idf().clone(),
+                embedder.default_idf(),
+            );
+            self.search_with(query, embedder, &uncertainty, token_budget)
+        }
     }
 
     /// Runs two-stage xMemory retrieval with pluggable embedder and uncertainty estimator.
@@ -362,7 +636,7 @@ impl HierarchicalMemory {
             stats: self.stats(),
             superseded_excluded_count,
         };
-        result.rendered_context = result.render_context();
+        result.rendered_context = result.render_context_with_style(self.config.render_style);
         result.estimated_tokens = estimate_tokens(&result.rendered_context);
         result
     }
@@ -379,6 +653,7 @@ impl HierarchicalMemory {
         if active_groups.is_empty() {
             return (Vec::new(), Vec::new());
         }
+        let abs_floor = similarity_noise_floor(query_vec, SPARSE_ABS_FLOOR);
 
         // Gather top candidate groups by centroid similarity and by top matching components.
         let mut group_sims: Vec<(String, f32)> = active_groups
@@ -397,12 +672,12 @@ impl HierarchicalMemory {
 
         let mut cand_group_ids: BTreeSet<String> = BTreeSet::new();
         for (gid, sim) in group_sims.iter().take(self.config.candidate_pool_size) {
-            if *sim > 0.0 {
+            if *sim >= abs_floor {
                 cand_group_ids.insert(gid.clone());
             }
         }
         for (cid, sim) in comp_sims.iter().take(self.config.candidate_pool_size) {
-            if *sim > 0.0 {
+            if *sim >= abs_floor {
                 if let Some(gid) = self.component_group_id(cid) {
                     cand_group_ids.insert(gid.to_string());
                 }
@@ -435,15 +710,15 @@ impl HierarchicalMemory {
             .map(|id| query_vec.cosine(&self.groups[id].centroid).max(0.0))
             .collect();
         let g_vecs: Vec<&SparseVec> = g_ids.iter().map(|id| &self.groups[id].centroid).collect();
+        let id_to_idx: BTreeMap<&str, usize> = g_ids
+            .iter()
+            .enumerate()
+            .map(|(idx, id)| (id.as_str(), idx))
+            .collect();
         let g_neighbors: Vec<Vec<(usize, f32)>> = g_ids
             .iter()
             .enumerate()
             .map(|(i, gid)| {
-                let id_to_idx: BTreeMap<&str, usize> = g_ids
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, id)| (id.as_str(), idx))
-                    .collect();
                 let mut edges = Vec::new();
                 for (nid, sim) in &self.groups[gid].knn_neighbors {
                     if let Some(&j) = id_to_idx.get(nid.as_str()) {
@@ -462,6 +737,8 @@ impl HierarchicalMemory {
             &g_vecs,
             Some(&g_neighbors),
             self.config.max_backbone_groups,
+            abs_floor,
+            GROUP_MIN_RELATIVE_SCORE,
         );
 
         let selected_groups: Vec<RetrievedGroup> = chosen_group_indices
@@ -498,11 +775,11 @@ impl HierarchicalMemory {
             .iter()
             .map(|cid| query_vec.cosine(&self.components[cid].embedding).max(0.0))
             .collect();
-        if c_raw_sims.iter().any(|&s| s > 0.0) {
+        if c_raw_sims.iter().any(|&s| s >= abs_floor) {
             let mut filtered_ids = Vec::new();
             let mut filtered_sims = Vec::new();
             for (cid, sim) in cand_comp_ids.into_iter().zip(c_raw_sims) {
-                if sim > 0.0 {
+                if sim >= abs_floor {
                     filtered_ids.push(cid);
                     filtered_sims.push(sim);
                 }
@@ -521,6 +798,8 @@ impl HierarchicalMemory {
             &c_vecs,
             None,
             self.config.max_backbone_components,
+            abs_floor,
+            self.config.min_relative_component_score,
         );
 
         let selected_components: Vec<RetrievedComponent> = chosen_comp_indices
@@ -544,9 +823,9 @@ impl HierarchicalMemory {
         (selected_groups, selected_components)
     }
 
-    /// Stage II (xMemory Eq. 5): greedily expands linked segments and active raw
-    /// entries only while marginal uncertainty reduction exceeds threshold and
-    /// total estimated tokens remain within `token_budget`.
+    /// Stage II (xMemory Eq. 5): greedily expands Tier 1 directly linked detail entries
+    /// and Tier 2 segment siblings/segments only while marginal uncertainty reduction
+    /// exceeds threshold and total estimated tokens remain within `token_budget`.
     pub fn adaptive_expand(
         &self,
         query: &str,
@@ -560,49 +839,88 @@ impl HierarchicalMemory {
         f32,
         StopReason,
     ) {
+        let style = self.config.render_style;
+        let has_backbone = !selected_components.is_empty();
         let mut context_texts: Vec<String> =
             selected_components.iter().map(|c| c.text.clone()).collect();
         let mut used_tokens: usize = selected_components
             .iter()
-            .map(|c| {
-                let tag_suffix = if c.tags.is_empty() {
-                    String::new()
-                } else {
-                    format!(" tags=[{}]", c.tags.join(","))
-                };
-                let rendered = format!(
-                    "[#{}] ({}, id={}, by={}, seg={}{}) {}",
-                    c.seq, c.kind, c.id, c.maker, c.segment_id, tag_suffix, c.text
-                );
-                estimate_tokens(&rendered) + 1
-            })
+            .map(|c| estimate_tokens(&format_component_line(c, style)) + 1)
             .sum();
 
         let ref_view: Vec<&str> = context_texts.iter().map(String::as_str).collect();
         let u_before = uncertainty.uncertainty(query, &ref_view);
         let mut current_u = u_before;
 
-        // Gather deduplicated segment and active raw-entry candidates linked to selected components.
+        let mut seen_texts: BTreeSet<String> = selected_components
+            .iter()
+            .map(|c| c.text.trim().to_string())
+            .collect();
+        let mut queued_entry_ids: BTreeSet<String> = BTreeSet::new();
+        let mut remaining: Vec<ExpansionCandidate> = Vec::new();
+
+        // Tier 1: active RawEntries directly referenced by `comp.detail_entry_ids`,
+        // ordered by parent component score desc.
+        let mut ranked_comps: Vec<&RetrievedComponent> = selected_components.iter().collect();
+        ranked_comps.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+        for comp in ranked_comps {
+            let Some(stored) = self.components.get(&comp.id) else {
+                continue;
+            };
+            for eid in &stored.detail_entry_ids {
+                if !queued_entry_ids.insert(eid.clone()) {
+                    continue;
+                }
+                let Some(entry) = self.raw_entries.get(eid) else {
+                    continue;
+                };
+                if !entry.active {
+                    continue;
+                }
+                let trimmed = entry.text.trim();
+                if trimmed.is_empty() || !seen_texts.insert(trimmed.to_string()) {
+                    continue;
+                }
+                let rendered = format_entry_line(
+                    &entry.id,
+                    entry.seq,
+                    &entry.topic,
+                    &entry.text,
+                    style,
+                    has_backbone,
+                );
+                remaining.push(ExpansionCandidate::Entry {
+                    id: entry.id.clone(),
+                    seq: entry.seq,
+                    topic: entry.topic.clone(),
+                    text: entry.text.clone(),
+                    tokens: estimate_tokens(&rendered) + 1,
+                    tier: 1,
+                });
+            }
+        }
+
+        // Tier 2: linked non-empty segments and active sibling RawEntries not in Tier 1.
         let linked_segments: BTreeSet<&str> = selected_components
             .iter()
             .map(|c| c.segment_id.as_str())
             .filter(|sid| !sid.is_empty())
             .collect();
-        let mut seen_texts: BTreeSet<&str> =
-            selected_components.iter().map(|c| c.text.trim()).collect();
-
-        let mut remaining: Vec<ExpansionCandidate> = Vec::new();
-        let mut candidate_entry_ids: BTreeSet<String> = BTreeSet::new();
+        let mut tier2_entry_ids: BTreeSet<String> = BTreeSet::new();
 
         for seg_id in linked_segments {
             let Some(seg) = self.segments.get(seg_id) else {
                 continue;
             };
             let trimmed = seg.text.trim();
-            if !trimmed.is_empty() && seen_texts.insert(trimmed) {
-                let rendered = format!(
-                    "[seg {} #{}..#{}] {}",
-                    seg.topic, seg.start_seq, seg.end_seq, seg.text
+            if !trimmed.is_empty() && seen_texts.insert(trimmed.to_string()) {
+                let rendered = format_segment_line(
+                    &seg.id,
+                    &seg.topic,
+                    seg.start_seq,
+                    seg.end_seq,
+                    &seg.text,
+                    style,
                 );
                 remaining.push(ExpansionCandidate::Segment {
                     id: seg.id.clone(),
@@ -611,14 +929,17 @@ impl HierarchicalMemory {
                     end_seq: seg.end_seq,
                     text: seg.text.clone(),
                     tokens: estimate_tokens(&rendered) + 1,
+                    tier: 2,
                 });
             }
             for eid in &seg.raw_entry_ids {
-                candidate_entry_ids.insert(eid.clone());
+                if !queued_entry_ids.contains(eid) {
+                    tier2_entry_ids.insert(eid.clone());
+                }
             }
         }
 
-        for eid in candidate_entry_ids {
+        for eid in tier2_entry_ids {
             let Some(entry) = self.raw_entries.get(&eid) else {
                 continue;
             };
@@ -626,18 +947,31 @@ impl HierarchicalMemory {
                 continue;
             }
             let trimmed = entry.text.trim();
-            if !trimmed.is_empty() && seen_texts.insert(trimmed) {
-                let rendered = format!("[raw #{} {}] {}", entry.seq, entry.topic, entry.text);
-                remaining.push(ExpansionCandidate::Entry {
-                    id: entry.id.clone(),
-                    seq: entry.seq,
-                    topic: entry.topic.clone(),
-                    text: entry.text.clone(),
-                    tokens: estimate_tokens(&rendered) + 1,
-                });
+            if trimmed.is_empty() || !seen_texts.insert(trimmed.to_string()) {
+                continue;
             }
+            let rendered = format_entry_line(
+                &entry.id,
+                entry.seq,
+                &entry.topic,
+                &entry.text,
+                style,
+                has_backbone,
+            );
+            remaining.push(ExpansionCandidate::Entry {
+                id: entry.id.clone(),
+                seq: entry.seq,
+                topic: entry.topic.clone(),
+                text: entry.text.clone(),
+                tokens: estimate_tokens(&rendered) + 1,
+                tier: 2,
+            });
         }
 
+        let query_stems: BTreeSet<String> = tokenize(query)
+            .into_iter()
+            .map(|t| stem_token(&t))
+            .collect();
         let mut expanded_segments = Vec::new();
         let mut expanded_entries = Vec::new();
         let min_delta = self.config.min_uncertainty_reduction;
@@ -653,10 +987,32 @@ impl HierarchicalMemory {
                 break;
             }
 
+            let existing_stem_sets: Vec<BTreeSet<String>> =
+                context_texts.iter().map(|t| word_stem_set(t)).collect();
+            let covered_query_stems: BTreeSet<&str> = query_stems
+                .iter()
+                .filter(|qs| existing_stem_sets.iter().any(|s| s.contains(qs.as_str())))
+                .map(String::as_str)
+                .collect();
+
             let mut any_above_threshold = false;
-            let mut best_fit: Option<(usize, f32, usize)> = None;
+            let mut best_fit: Option<(usize, u8, f32, usize)> = None;
 
             for (idx, cand) in remaining.iter().enumerate() {
+                if cand.tier() == 2 && matches!(cand, ExpansionCandidate::Entry { .. }) {
+                    let cand_stems = word_stem_set(cand.text());
+                    let covers_new_query_stem = query_stems.iter().any(|qs| {
+                        !covered_query_stems.contains(qs.as_str()) && cand_stems.contains(qs)
+                    });
+                    if !covers_new_query_stem
+                        && existing_stem_sets.iter().any(|prev| {
+                            jaccard_similarity(&cand_stems, prev) >= TIER2_JACCARD_DUP_THRESHOLD
+                        })
+                    {
+                        continue;
+                    }
+                }
+
                 let mut probe: Vec<&str> = context_texts.iter().map(String::as_str).collect();
                 probe.push(cand.text());
                 let next_u = uncertainty.uncertainty(query, &probe);
@@ -669,10 +1025,13 @@ impl HierarchicalMemory {
                 if used_tokens + cost > token_budget {
                     continue;
                 }
+                let tier = cand.tier();
                 let replace = match best_fit {
                     None => true,
-                    Some((best_idx, best_delta, best_cost)) => {
-                        if (delta - best_delta).abs() > 1e-6 {
+                    Some((best_idx, best_tier, best_delta, best_cost)) => {
+                        if tier != best_tier {
+                            tier < best_tier
+                        } else if (delta - best_delta).abs() > 1e-6 {
                             delta > best_delta
                         } else if cost != best_cost {
                             cost < best_cost
@@ -682,7 +1041,7 @@ impl HierarchicalMemory {
                     }
                 };
                 if replace {
-                    best_fit = Some((idx, delta, cost));
+                    best_fit = Some((idx, tier, delta, cost));
                 }
             }
 
@@ -690,7 +1049,7 @@ impl HierarchicalMemory {
                 stop_reason = StopReason::UncertaintyBelowThreshold;
                 break;
             }
-            let Some((best_idx, best_delta, best_cost)) = best_fit else {
+            let Some((best_idx, _tier, best_delta, best_cost)) = best_fit else {
                 stop_reason = StopReason::TokenBudgetExhausted;
                 break;
             };
@@ -708,6 +1067,7 @@ impl HierarchicalMemory {
                     end_seq,
                     text,
                     tokens,
+                    tier: _,
                 } => {
                     expanded_segments.push(ExpandedSegment {
                         id,
@@ -725,6 +1085,7 @@ impl HierarchicalMemory {
                     topic,
                     text,
                     tokens,
+                    tier: _,
                 } => {
                     expanded_entries.push(ExpandedEntry {
                         id,
@@ -754,7 +1115,11 @@ impl HierarchicalMemory {
         k: usize,
         token_budget: usize,
     ) -> RetrievalResult {
-        self.flat_topk_retrieve_with(query, self.embedder(), k, token_budget, true)
+        if let Some(configured) = self.configured_embedder() {
+            self.flat_topk_retrieve_with(query, configured, k, token_budget, true)
+        } else {
+            self.flat_topk_retrieve_with(query, self.embedder(), k, token_budget, true)
+        }
     }
 
     /// Unfiltered flat cosine top-k baseline over all raw entries, including superseded ones.
@@ -764,7 +1129,11 @@ impl HierarchicalMemory {
         k: usize,
         token_budget: usize,
     ) -> RetrievalResult {
-        self.flat_topk_retrieve_with(query, self.embedder(), k, token_budget, false)
+        if let Some(configured) = self.configured_embedder() {
+            self.flat_topk_retrieve_with(query, configured, k, token_budget, false)
+        } else {
+            self.flat_topk_retrieve_with(query, self.embedder(), k, token_budget, false)
+        }
     }
 
     /// Flat cosine top-k baseline using a pluggable embedder and explicit `active_only` switch.
@@ -777,24 +1146,26 @@ impl HierarchicalMemory {
         active_only: bool,
     ) -> RetrievalResult {
         let qv = embedder.embed(query);
-        let uncertainty = CoverageUncertaintyEstimator::from_idf(
-            self.embedder().idf().clone(),
-            self.embedder().default_idf(),
-        );
+        let floor = similarity_noise_floor(&qv, 0.0);
+        let (idf, default_idf) = match self.configured_embedder() {
+            Some(c) => c.idf_and_default(),
+            None => (self.embedder().idf().clone(), self.embedder().default_idf()),
+        };
+        let uncertainty = CoverageUncertaintyEstimator::from_idf(idf, default_idf);
         let u_before = uncertainty.uncertainty(query, &[]);
         let mut candidates: Vec<(&crate::hierarchy::RawEntry, f32)> = self
             .raw_entries
             .values()
             .filter(|e| !active_only || e.active)
             .map(|e| (e, qv.cosine(&embedder.embed(&e.text))))
-            .filter(|(_, sim)| *sim > 0.0)
+            .filter(|(_, sim)| *sim > floor)
             .collect();
         candidates.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.id.cmp(&b.0.id)));
 
         let superseded_excluded_count = if active_only {
             self.raw_entries
                 .values()
-                .filter(|e| !e.active && qv.cosine(&embedder.embed(&e.text)) > 0.0)
+                .filter(|e| !e.active && qv.cosine(&embedder.embed(&e.text)) > floor)
                 .count()
         } else {
             0
@@ -845,16 +1216,44 @@ impl HierarchicalMemory {
             stats: self.stats(),
             superseded_excluded_count,
         };
-        result.rendered_context = result.render_context();
+        result.rendered_context = result.render_context_with_style(self.config.render_style);
         result.estimated_tokens = estimate_tokens(&result.rendered_context);
         result
     }
 
     fn count_matching_superseded(&self, query_vec: &SparseVec) -> usize {
+        let floor = similarity_noise_floor(query_vec, 0.0);
         self.components
             .values()
-            .filter(|c| !c.active && query_vec.cosine(&c.embedding) > 0.0)
+            .filter(|c| !c.active && query_vec.cosine(&c.embedding) > floor)
             .count()
+    }
+}
+
+/// Applies the dense hash-noise floor (`0.08`) only to pure-dense vectors;
+/// sparse and hybrid vectors retain their exact lexical floor.
+fn similarity_noise_floor(vec: &SparseVec, sparse_floor: f32) -> f32 {
+    if vec.has_dense() && vec.entries.is_empty() {
+        DENSE_ABS_FLOOR
+    } else {
+        sparse_floor
+    }
+}
+
+fn word_stem_set(text: &str) -> BTreeSet<String> {
+    tokenize(text).into_iter().map(|t| stem_token(&t)).collect()
+}
+
+fn jaccard_similarity(a: &BTreeSet<String>, b: &BTreeSet<String>) -> f32 {
+    if a.is_empty() && b.is_empty() {
+        return 1.0;
+    }
+    let inter = a.intersection(b).count();
+    let union = a.len() + b.len() - inter;
+    if union == 0 {
+        0.0
+    } else {
+        inter as f32 / union as f32
     }
 }
 
@@ -863,21 +1262,23 @@ impl HierarchicalMemory {
 /// where `Z` is the maximum relevance-weighted neighborhood degree and `s_tilde`
 /// is query similarity normalized by the top candidate similarity.
 ///
-/// Candidates with zero query similarity are skipped so irrelevant duplicate
-/// clusters cannot crowd out genuinely matching evidence.
+/// Enforces `abs_floor` on all candidates and `min_relative_score` after the
+/// top candidate (`s_tilde == 1.0`) is selected to prune low-relevance tails.
 fn greedy_eq4_select(
     ids: &[String],
     raw_sims: &[f32],
     vecs: &[&SparseVec],
     precomputed_neighbors: Option<&[Vec<(usize, f32)>]>,
     limit: usize,
+    abs_floor: f32,
+    min_relative_score: f32,
 ) -> Vec<usize> {
     let n = ids.len();
     if n == 0 || limit == 0 {
         return Vec::new();
     }
     let max_sim = raw_sims.iter().copied().fold(0.0f32, f32::max);
-    if max_sim <= 0.0 {
+    if max_sim < abs_floor {
         return Vec::new();
     }
 
@@ -915,7 +1316,10 @@ fn greedy_eq4_select(
     for _ in 0..limit.min(n) {
         let mut best: Option<(usize, f32)> = None;
         for i in 0..n {
-            if selected_mask[i] || raw_sims[i] <= 0.0 {
+            if selected_mask[i] || raw_sims[i] < abs_floor {
+                continue;
+            }
+            if !selected.is_empty() && s_tilde[i] < min_relative_score {
                 continue;
             }
             let mut delta_weight = if covered[i] { 0.0 } else { s_tilde[i] };

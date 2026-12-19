@@ -10,6 +10,7 @@ use axiomem_bench::{
 };
 use axiomem_core::demo::{release_scenario, research_scenario, workflow_scenario};
 use axiomem_core::{create_store, InitConfig, TeamStore, TraceFormat};
+use axiomem_retrieval::{EmbedderMode, RenderStyle};
 use axiomem_sdk::AxiomemClient;
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
@@ -95,6 +96,12 @@ enum Commands {
         /// Token budget for adaptive Stage II expansion when querying `search` (1..=8000).
         #[arg(long, default_value_t = 250)]
         budget: usize,
+        /// Embedding backend when querying `search` (`tfidf`, `dense`, or `hybrid`).
+        #[arg(long, value_enum, default_value_t = EmbedderArg::Tfidf)]
+        embedder: EmbedderArg,
+        /// Render verbose metadata instead of compact format when querying `search`.
+        #[arg(long)]
+        verbose_context: bool,
         /// Serialize JSON output on a single line without pretty-printing whitespace.
         #[arg(long)]
         compact: bool,
@@ -107,6 +114,12 @@ enum Commands {
         /// Token budget for adaptive Stage II expansion (1..=8000).
         #[arg(long, default_value_t = 250)]
         budget: usize,
+        /// Embedding backend (`tfidf`, `dense`, or `hybrid`).
+        #[arg(long, value_enum, default_value_t = EmbedderArg::Tfidf)]
+        embedder: EmbedderArg,
+        /// Render verbose metadata instead of compact format.
+        #[arg(long)]
+        verbose_context: bool,
         #[arg(long)]
         at: Option<usize>,
         #[arg(long)]
@@ -180,6 +193,24 @@ enum Commands {
 enum BenchOutput {
     Table,
     Json,
+}
+
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+enum EmbedderArg {
+    #[default]
+    Tfidf,
+    Dense,
+    Hybrid,
+}
+
+impl EmbedderArg {
+    fn into_mode(self) -> EmbedderMode {
+        match self {
+            EmbedderArg::Tfidf => EmbedderMode::TfIdf,
+            EmbedderArg::Dense => EmbedderMode::Dense,
+            EmbedderArg::Hybrid => EmbedderMode::Hybrid,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -381,6 +412,8 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             limit,
             brief,
             budget,
+            embedder,
+            verbose_context,
             compact,
         } => {
             let session = AxiomemClient::new(&db)
@@ -395,8 +428,20 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
                 let q = target
                     .as_deref()
                     .ok_or_else(|| "missing search query target for kind='search'".to_string())?;
+                let render_style = if verbose_context {
+                    RenderStyle::Verbose
+                } else {
+                    RenderStyle::Compact
+                };
                 session
-                    .search(q, Some(budget), at, known)
+                    .search_with_options(
+                        q,
+                        Some(budget),
+                        at,
+                        known,
+                        embedder.into_mode(),
+                        render_style,
+                    )
                     .map_err(|e| e.to_string())?
             } else {
                 session
@@ -416,6 +461,8 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             actor,
             query,
             budget,
+            embedder,
+            verbose_context,
             at,
             known,
             compact,
@@ -423,8 +470,20 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             let session = AxiomemClient::new(&db)
                 .session(&actor)
                 .map_err(|e| e.to_string())?;
+            let render_style = if verbose_context {
+                RenderStyle::Verbose
+            } else {
+                RenderStyle::Compact
+            };
             let val = session
-                .search(&query, Some(budget), at, known)
+                .search_with_options(
+                    &query,
+                    Some(budget),
+                    at,
+                    known,
+                    embedder.into_mode(),
+                    render_style,
+                )
                 .map_err(|e| e.to_string())?;
             let out = if compact {
                 serde_json::to_string(&val).unwrap_or_else(|_| val.to_string())

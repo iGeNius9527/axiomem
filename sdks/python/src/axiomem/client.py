@@ -172,6 +172,8 @@ class AgentSession:
         limit: int = 30,
         brief: bool = False,
         budget: Optional[int] = None,
+        embedder: Optional[str] = None,
+        verbose_context: bool = False,
     ) -> Dict[str, Any]:
         if kind == "search":
             if target is None:
@@ -181,6 +183,8 @@ class AgentSession:
                 budget=250 if budget is None else int(budget),
                 at=at,
                 known=known,
+                embedder="tfidf" if embedder is None else embedder,
+                verbose_context=verbose_context,
             )
         if kind == "trace":
             report = self._client.trace(task=target, at=at, known=known, format="json")
@@ -216,6 +220,8 @@ class AgentSession:
         budget: int = 250,
         at: Optional[int] = None,
         known: Optional[int] = None,
+        embedder: str = "tfidf",
+        verbose_context: bool = False,
     ) -> Dict[str, Any]:
         """Runs zero-LLM two-stage hierarchical memory retrieval (xMemory)."""
         args = [
@@ -225,7 +231,11 @@ class AgentSession:
             query,
             "--budget",
             str(int(budget)),
+            "--embedder",
+            str(embedder),
         ]
+        if verbose_context:
+            args.append("--verbose-context")
         if at is not None:
             args.extend(["--at", str(at)])
         if known is not None:

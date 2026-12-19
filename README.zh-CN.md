@@ -45,7 +45,7 @@ flowchart TD
 | `ontologies/` | 声明式 JSON 本体规则（`work.ontology.json`、`evidence.ontology.json`）。 |
 | `crates/axiomem-ontology` | 纯 Rust 类型化分层 Datalog 推理器与确定性 Proof DAG 解释器（`explain`）。 |
 | `crates/axiomem-core` | 本地 SQLite 只追加存储（内置 bundled SQLite）、SHA-256 哈希链、双关系图投影、领域证据保证、跨任务有范围采纳与因果 `trace` 引擎。 |
-| `crates/axiomem-retrieval` | 零 LLM 的 `xMemory` 适配分层记忆内核：Fano 有界分组（`n_max=12`）、过期剥离、Stage I/II 自适应检索及可插拔 `Embedder` / `UncertaintyEstimator` Trait。 |
+| `crates/axiomem-retrieval` | 零 LLM 的 `xMemory` 适配分层记忆内核：Fano 有界分组（`n_max=12`）、过期剥离、`detail_entry_ids` 细粒度 Stage II 扩展、`RenderStyle::Compact` 及原生连续稠密/混合 `Embedder`（`TfIdf` / `Dense` / `Hybrid` / `PrecomputedDenseEmbedder`）与 `UncertaintyEstimator` Trait。 |
 | `crates/axiomem-sdk` | 易用的 Rust Agent SDK（`Insert` / `Update` / `Amend` / `Query` + `search`）及通用 LLM 工具 Schema 与分发器。 |
 | `crates/axiomem-bench` | 原生 Rust 6 赛道基准评测与基线回归追踪引擎（`ontology`、`provenance`、`dirty_rdf`、`handoff`、`invariants`、`retrieval`）。 |
 | `crates/axiomem-cli` | `axiomem` 命令行工具（`init`、`insert`、`update`、`amend`、`write`、`query`、`search`、`trace`、`verify`、`demo`、`bench` 及内置 stdio `mcp` 服务）。 |
@@ -81,7 +81,7 @@ python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-每次全量评测（release 构建）耗时**不足 1 秒**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 39 个指标，精确标出提升（`▲`）或退步（`▼`）。公开基准、`xMemory` 分层检索与 4 臂交接对比见 [benchmarks/PUBLIC_COMPARISON.zh-CN.md](benchmarks/PUBLIC_COMPARISON.zh-CN.md)。
+每次全量评测（release 构建）耗时**不足 1 秒（`973ms`）**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 **39 个指标（`39/39 = 1.0000`）**，精确标出提升（`▲`）或退步（`▼`）。公开基准、`xMemory` 分层检索（含 TF-IDF 与混合稠密）与 4 臂交接对比见 [benchmarks/PUBLIC_COMPARISON.zh-CN.md](benchmarks/PUBLIC_COMPARISON.zh-CN.md) 与 [v0.2.1 JSON](benchmarks/results/public_comparison_v0.2.1.json)。
 
 *（上述评测验证 Axiomem 规则、适配器、存储与交接契约，不代表 `AutoOntologyBench` 官方榜单或真实大模型提示词对比成绩。）*
 
@@ -110,8 +110,8 @@ cargo build --release
 # 人类只读因果 Trace 查询（无需指定 actor）
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
 
-# 零 LLM xMemory 分层检索（自动排除已取代/撤回记录）
-./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --compact
+# 零 LLM xMemory 分层检索（默认精简 [#seq] 输出；支持 --embedder tfidf|dense|hybrid 与 --verbose-context）
+./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --embedder hybrid --compact
 ```
 
 ### 3. 通过 Python SDK 接入任意 Agent
@@ -155,12 +155,12 @@ dispatcher = ToolDispatcher(client.session("agent_a"))
 
 ## 安全边界与当前非目标
 
-Axiomem v0.2.0 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
+Axiomem v0.2.1 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
 
 - **宿主绑定身份**：`actor` 只能由可信宿主在 CLI、SDK 或 MCP 启动参数中绑定，载荷中不允许覆盖身份。
 - **单库团队可读**：同一个 `.sqlite` 文件内的所有成员均可读取共享事实；请勿写入密钥、隐私凭据或跨租户隔离数据。
 - **哈希链不是外部 PKI**：SHA-256 哈希链与触发器能防范误操作和常规篡改，但如果攻击者拥有整个数据库文件的完整写权限，仍可从创世状态重写文件。
-- **暂未纳入 v0.2.0**：分布式多机同步、成员级加密隔离、内置云端/神经向量模型（v0.2.0 默认提供本地零 LLM TF-IDF 与词法覆盖率不确定度，并预留可插拔 Trait）、或直接执行外部副作用（部署、发消息、付款）。
+- **暂未纳入 v0.2.1**：分布式多机同步、成员级加密隔离、内置云端/神经向量服务（v0.2.1 默认提供本地零 LLM TF-IDF、`SemanticHashDenseEmbedder`、`HybridEmbedder` 与 `PrecomputedDenseEmbedder`，并预留可插拔 Trait）、或直接执行外部副作用（部署、发消息、付款）。
 
 更多细节请参阅 [中文使用指南](docs/guide.zh-CN.md)、[架构文档](docs/architecture.md) 和 [SECURITY.md](SECURITY.md)。
 

@@ -62,7 +62,7 @@
     },
     {
       "axiomem_label": "xmemory_revisable_recall",
-      "axiomem_value": 0.972222,
+      "axiomem_value": 1.0,
       "baseline_label": "flat_topk_active_recall",
       "baseline_value": 1.0,
       "dataset": "correlated_collab_stream",
@@ -72,17 +72,17 @@
     },
     {
       "axiomem_label": "xmemory_revisable_obj",
-      "axiomem_value": 1.286828,
+      "axiomem_value": 1.286829,
       "baseline_label": "xmemory_static_obj",
       "baseline_value": 0.936225,
       "dataset": "correlated_collab_stream",
       "id": "retrieval_static_vs_revisable_f1",
-      "note": "Eq.(1) hierarchy score (static max_group=12, recall=0.9722 vs revisable max_group=12, recall=0.9722)",
+      "note": "Eq.(1) hierarchy score (static max_group=12, recall=1.0000 vs revisable max_group=12, recall=1.0000)",
       "unit": "eq1_objective"
     },
     {
       "axiomem_label": "xmemory_revisable_est_tokens",
-      "axiomem_value": 573.666667,
+      "axiomem_value": 271.25,
       "baseline_label": "flat_topk_active_est_tokens",
       "baseline_value": 115.333333,
       "dataset": "correlated_collab_stream",
@@ -91,7 +91,7 @@
       "unit": "tokens"
     }
   ],
-  "axiomem_version": "0.2.0",
+  "axiomem_version": "0.2.1",
   "datasets_total": 18,
   "datasets_verified": 18,
   "metrics": [
@@ -431,9 +431,9 @@
     {
       "dataset": "correlated_collab_stream",
       "id": "retrieval.xmemory_hierarchy.multi_fact_recall",
-      "note": "units=34/35, stage2_expanded=4/4, budget=600",
-      "passed": 34,
-      "score": 0.971429,
+      "note": "tfidf_units=35/35, hybrid_units=35/35, hybrid_leaks=0, stage2_expanded=4/4, budget=600",
+      "passed": 35,
+      "score": 1.0,
       "total": 35,
       "track": "retrieval"
     },
@@ -447,15 +447,15 @@
       "track": "retrieval"
     }
   ],
-  "overall_quality_score": 0.999267,
+  "overall_quality_score": 1.0,
   "perf": {
     "dirty_rdf_track_ms": 2,
-    "handoff_track_ms": 184,
-    "invariants_track_ms": 607,
-    "ontology_track_ms": 45,
-    "provenance_track_ms": 12,
-    "retrieval_track_ms": 85,
-    "total_ms": 938
+    "handoff_track_ms": 156,
+    "invariants_track_ms": 597,
+    "ontology_track_ms": 44,
+    "provenance_track_ms": 11,
+    "retrieval_track_ms": 159,
+    "total_ms": 973
   },
   "safety_gates": {
     "ambiguous_statements_admitted": 0,

@@ -226,11 +226,46 @@ class PythonSdkTest(unittest.TestCase):
         self.assertEqual(hist["known"], 3)
         self.assertIn("cp1", [c["id"] for c in hist["data"]["components"]])
 
-        # Invalid budget and missing query target rejected
+        # Invalid budget, invalid embedder, and missing query target rejected
         with self.assertRaises(AxiomemError):
             w1.search("report", budget=0)
         with self.assertRaises(AxiomemError):
+            w1.search("report", embedder="bogus")
+        with self.assertRaises(AxiomemError):
             w1.query("search")
+
+        # Embedder modes (tfidf, dense, hybrid) and verbose_context vs compact
+        oai_props = openai_tools()[0]["function"]["parameters"]["properties"]
+        ant_props = anthropic_tools()[0]["input_schema"]["properties"]
+        for props in (oai_props, ant_props):
+            self.assertEqual(props["embedder"]["enum"], ["tfidf", "dense", "hybrid"])
+            self.assertEqual(props["verbose_context"]["type"], "boolean")
+
+        for mode in ("tfidf", "dense", "hybrid"):
+            mode_res = w1.search("hierarchical retrieval report t1", budget=250, embedder=mode)
+            self.assertEqual(mode_res["embedder"], mode)
+            self.assertEqual(mode_res["render_style"], "compact")
+            mode_ids = [c["id"] for c in mode_res["data"]["components"]]
+            self.assertIn("art1", mode_ids)
+            self.assertNotIn("cp1", mode_ids)
+
+        compact_hyb = w1.search("hierarchical retrieval report t1", budget=400, embedder="hybrid")
+        verbose_hyb = ToolDispatcher(w1).dispatch(
+            "axiomem_query",
+            {
+                "kind": "search",
+                "target": "hierarchical retrieval report t1",
+                "budget": 400,
+                "embedder": "hybrid",
+                "verbose_context": True,
+            },
+        )
+        self.assertEqual(verbose_hyb["embedder"], "hybrid")
+        self.assertEqual(verbose_hyb["render_style"], "verbose")
+        self.assertGreater(
+            verbose_hyb["data"]["estimated_tokens"],
+            compact_hyb["data"]["estimated_tokens"],
+        )
 
     def test_stdio_mcp_server(self) -> None:
         self.client.init(
@@ -276,6 +311,21 @@ class PythonSdkTest(unittest.TestCase):
                     "arguments": {"kind": "search", "target": "Build core", "budget": 180},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "axiomem_query",
+                    "arguments": {
+                        "kind": "search",
+                        "target": "Build core",
+                        "budget": 250,
+                        "embedder": "hybrid",
+                        "verbose_context": True,
+                    },
+                },
+            },
         ]
         stdin_data = "\n".join(json.dumps(r) for r in requests) + "\n"
         proc = subprocess.run(
@@ -286,7 +336,7 @@ class PythonSdkTest(unittest.TestCase):
             check=True,
         )
         lines = [json.loads(line) for line in proc.stdout.strip().splitlines()]
-        self.assertEqual(len(lines), 6)  # notification emits no response
+        self.assertEqual(len(lines), 7)  # notification emits no response
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "axiomem")
         self.assertIn("kind='search'", lines[0]["result"]["instructions"])
         self.assertEqual(len(lines[1]["result"]["tools"]), 4)
@@ -300,8 +350,19 @@ class PythonSdkTest(unittest.TestCase):
         self.assertNotIn("\n", lines[5]["result"]["content"][0]["text"])
         search_payload = lines[5]["result"]["structuredContent"]
         self.assertEqual(search_payload["head"], 1)
+        self.assertEqual(search_payload["embedder"], "tfidf")
+        self.assertEqual(search_payload["render_style"], "compact")
         self.assertLessEqual(search_payload["data"]["estimated_tokens"], 180)
         self.assertIn("task:core", [c["id"] for c in search_payload["data"]["components"]])
+        self.assertFalse(lines[6]["result"]["isError"])
+        self.assertNotIn("\n", lines[6]["result"]["content"][0]["text"])
+        hybrid_payload = lines[6]["result"]["structuredContent"]
+        self.assertEqual(hybrid_payload["embedder"], "hybrid")
+        self.assertEqual(hybrid_payload["render_style"], "verbose")
+        self.assertGreater(
+            hybrid_payload["data"]["estimated_tokens"],
+            search_payload["data"]["estimated_tokens"],
+        )
 
 
 if __name__ == "__main__":

@@ -2,6 +2,18 @@
 
 All notable changes to Axiomem (矩刻) are documented in this file.
 
+## [0.2.1] - 2026-12-19
+
+### Added
+- **Direct component-to-detail linkage & dual-channel Stage II uncertainty** in `axiomem-retrieval`: `MemoryComponent::detail_entry_ids`, two-tier `adaptive_expand` (Tier 1 linked details, Tier 2 sibling entries with Jaccard `>= 0.62` suppression unless `delta U_lex > 0`), and `CoverageUncertaintyEstimator` combining morphological-stem lexical coverage (`U_lex`) with anchored specificity deficit (`U_spec`), lifting `multi_fact_recall` from `34/35 (0.9714)` to **`35/35 (1.0000)`** (`axiomem-bench-v1` **`39/39 = 1.0000`**, `973ms`, `0` Hard Safety Gate violations) and solving `q08` with zero dataset hardcoding.
+- **Compact context rendering & Stage I tail pruning**: `RenderStyle::Compact` (default `[#seq] id: text`, keeping `[raw #seq topic] text` for empty-backbone flat baselines and `render_context_verbose()` / `--verbose-context` for verbose metadata) + `min_relative_component_score = 0.18`. Cut correlated-stream `xmemory_revisable` from `457.2` to **`309.2` avg est. tokens** (`-32.4%`, below `flat_topk_active` `317.7`) and budget-sweep `retrieval_coverage_token_cost` from `573.67` to **`271.25` est. tokens (`-52.7%`)**.
+- **Native contiguous dense & hybrid embedder backends**: zero-alloc `SparseVec::dense: Vec<f32>` (`EmbeddingVec`), `SparseVec::from_dense` / `from_hybrid`, `EmbedderMode::{TfIdf, Dense, Hybrid}`, `SemanticHashDenseEmbedder` (256-dim signed JL multi-hash with morphological stems), `HybridEmbedder`, `FnDenseEmbedder`, `PrecomputedDenseEmbedder`, `ConfiguredEmbedder`, and `TeamMemoryIndex::from_world_with_mode` / `from_world_with_embedder` / `search_store_with_mode`.
+- **SDK, CLI, stdio MCP, and Python SDK v0.2.1 flags**: `AgentSession::search_with_options`, `--embedder tfidf|dense|hybrid` + `--verbose-context` on `axiomem search` and `query ... search`, matching MCP `axiomem_query` schema properties, and Python SDK `0.2.1` (`session.search(..., embedder=..., verbose_context=...)`).
+- **v0.2.1 evaluation report (`benchmarks/results/public_comparison_v0.2.1.json`)** adding `xmemory_hybrid_dense` (`35/35` deterministic, `33/35` live, `0/12` stale, `4.50` cited IDs/query) and fresh 60-call `model="flash"` QA (`xmemory_revisable`: **`34/35 = 97.1%`**, `0/12` abstentions, `0/12` stale, `4.42` cited IDs/query, `309.2` avg tok; `rolling_summary`: `14/35 = 40.0%`, `7/12` abstentions).
+
+### Fixed
+- Scoped `DENSE_ABS_FLOOR` (`0.08`) in `axiomem-retrieval/src/retrieve.rs` strictly to pure-dense vectors (`vec.has_dense() && vec.entries.is_empty()`), restoring sparse lexical floor on `EmbedderMode::Hybrid` vectors (`q07` lifted `0/3 -> 3/3`).
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
