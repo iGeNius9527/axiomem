@@ -22,6 +22,31 @@ class GradingTests(unittest.TestCase):
         self.addCleanup(self.enter.close)
         self.enter.enter_context(contextlib.redirect_stdout(io.StringIO()))
 
+    def test_release_gate_rejects_reduced_workload_even_with_perfect_scores(self):
+        reference = read("suite")
+        fresh = copy.deepcopy(reference)
+        fresh["perf"] = {}
+        fresh["metrics"].reverse()
+        grader.check_current(fresh, reference)
+        for change in ("remove", "duplicate", "shrink", "rename", "gate", "score"):
+            report = copy.deepcopy(fresh)
+            cases = report["metrics"]
+            item = next(m for m in cases if m["id"] == "retrieval.team_context.budget_compliance")
+            if change == "remove":
+                cases.remove(item)
+            elif change == "duplicate":
+                cases.append(item)
+            elif change == "shrink":
+                item["passed"] = item["total"] = 1
+            elif change == "rename":
+                item["dataset"] = "other"
+            elif change == "gate":
+                report["safety_gates"]["future_horizon_leaks"] = 1
+            else:
+                item["passed"] -= 1
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                grader.check_current(report, reference)
+
     def test_duplicate_keys_are_not_silent_overwrites(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             json.loads('{"nested":{"passed":false,"passed":true}}', object_pairs_hook=grader.unique)

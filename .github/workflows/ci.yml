@@ -31,14 +31,14 @@ jobs:
       - name: Build release binary
         run: cargo build --release
       - name: Run benchmark suite & regression gate
-        run: ./target/release/axiomem bench --fail-on-regression
+        run: ./target/release/axiomem bench --fail-on-regression --output target/ci-report.json
       - name: Check team collaboration, MCP and correction handling offline
         env:
           AXIOMEM_BIN: ${{ github.workspace }}/target/release/axiomem
         run: |
           python3 -B benchmarks/scripts/agent_collaboration.py --copies 32 --reverse
           python3 -B benchmarks/scripts/direct_mcp.py
-          python3 -B benchmarks/scripts/check_team_results.py
+          python3 -B benchmarks/scripts/check_team_results.py --current target/ci-report.json
           python3 -B benchmarks/scripts/test_team_results.py
           python3 -B benchmarks/scripts/inbox_replay.py --workers 3
           python3 -B benchmarks/scripts/evidence_pressure.py --smoke

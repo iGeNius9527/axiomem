@@ -182,9 +182,26 @@ def direct(report):
     return int(complete)
 
 
+def check_current(current, reference):
+    """Run the release binary against every archived case count without comparing timings."""
+    for field in ("schema_version", "suite", "datasets_total", "datasets_verified", "safety_gates"):
+        require(current[field] == reference[field], "current " + field)
+    metrics = {m["id"]: m for m in current["metrics"]}
+    require(len(metrics) == len(current["metrics"]), "duplicate current metric")
+    for prior in reference["metrics"]:
+        name = prior["id"]
+        require(name in metrics, "missing current metric " + name)
+        now = metrics[name]
+        require(now["track"] == prior["track"] and now["dataset"] == prior["dataset"], "moved case " + name)
+        require(type(now["total"]) is int and type(now["passed"]) is int and now["total"] >= prior["total"]
+                and now["passed"] == now["total"] and now["score"] == 1, "reduced coverage or score " + name)
+    print("Verified current release against", len(reference["metrics"]), "archived metrics")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--results", type=Path, default=Path(__file__).resolve().parents[1] / "results/team_memory")
+    ap.add_argument("--current", type=Path, help="Fresh JSON from axiomem bench --output")
     args = ap.parse_args()
 
     def load(name):
@@ -227,6 +244,8 @@ def main():
     } and all(v == 0 for v in suite["safety_gates"].values()), "safety gates")
     require(len(suite["metrics"]) == len({m["id"] for m in suite["metrics"]}) == 43
             and all(m["passed"] == m["total"] > 0 and m["score"] == 1 for m in suite["metrics"]), "suite")
+    if args.current is not None:
+        check_current(json.loads(args.current.read_text(encoding="utf-8"), object_pairs_hook=unique), suite)
     require([level["extra_copies"] for level in pressure["levels"]] == [0, 8, 32, 128, 512], "copy depths")
     require(set(pressure["totals"]) == {"tfidf", "dense", "hybrid", "history_recent", "history_overlap",
                                          "history_primary"}, "pressure methods")

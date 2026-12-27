@@ -114,18 +114,18 @@
 ```bash
 cargo build --release --locked
 export AXIOMEM_BIN="$PWD/target/release/axiomem"
-"$AXIOMEM_BIN" bench --fail-on-regression
+"$AXIOMEM_BIN" bench --fail-on-regression --output target/ci-report.json
 python3 -B benchmarks/scripts/verify_task_replay.py
 python3 -B benchmarks/scripts/team_memory_bench.py --workers 8 --rounds 12 --checkpoints 1024 --samples 300 --cold 20
 python3 -B benchmarks/scripts/inbox_replay.py --workers 18
 python3 -B benchmarks/scripts/evidence_pressure.py
 python3 -B benchmarks/scripts/agent_collaboration.py --copies 32 --reverse
 python3 -B benchmarks/scripts/direct_mcp.py --values 84 73
-python3 -B benchmarks/scripts/check_team_results.py
+python3 -B benchmarks/scripts/check_team_results.py --current target/ci-report.json
 python3 -B benchmarks/scripts/test_team_results.py
 ```
 
-`team_memory_bench.py` 和 `verify_task_replay.py` 均支持 `--previous /path/to/old/axiomem`。核分脚本从已归档的逐题得分和调用元数据重算总数，检查补测文件与原文件的绑定。归档没有保留原始模型回答，无法重新评判其原文。固定夹具与真实客户端结果始终分开。
+`team_memory_bench.py` 和 `verify_task_replay.py` 均支持 `--previous /path/to/old/axiomem`。Rust 测试检查四项新增指标及其样本数。核分脚本加 `--current` 后，用当前 release 的实测结果逐项对照 43 项归档，检查指标是否缺失、重名、变更数据集、减少样本或降低成绩，忽略机器相关的耗时。核分脚本还从已归档的逐题得分和调用元数据重算总数，检查补测文件与原文件的绑定。归档没有保留原始模型回答，无法重新评判其原文。固定夹具与真实客户端结果始终分开。
 
 下面的命令**会调用已安装客户端配置的外部服务，可能消耗额度**。先在隔离的本机账号下检查[适配器配置](scripts/agent_clients.py)和客户端扩展、日志策略。脚本传入合成提示及临时测试库，客户端自身可能记录会话。CI 不运行 `--live`。
 
