@@ -11,6 +11,8 @@
 //! Also emits honest diagnostic ablations comparing active flat cosine Top-k vs.
 //! static `xMemory` (no split/merge) vs. revisable `xMemory`.
 
+mod team_context;
+
 use std::fs;
 use std::path::Path;
 
@@ -730,5 +732,6 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         note: "Mean est. tokens (chars/4) required across budget sweep to achieve full evidence-unit coverage (capped at 2000 when unreachable)".into(),
     });
 
+    team_context::run(&mut out)?;
     Ok(out)
 }

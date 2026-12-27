@@ -22,6 +22,17 @@ pub enum AdoptionStatus {
     StaleBasis,
 }
 
+impl AdoptionStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Superseded => "superseded",
+            Self::NeedsReview => "needs_review",
+            Self::StaleBasis => "stale_basis",
+        }
+    }
+}
+
 /// Stable scoped adoption link keyed by `(task, finding, purpose)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdoptionLink {
@@ -49,6 +60,8 @@ pub struct World {
     pub history: Vec<Event>,
     pub evidence: EvidenceState,
     pub model: Model,
+    pub(crate) archive: std::sync::OnceLock<crate::audit::ArchiveIndex>,
+    pub(crate) delegations: Option<BTreeMap<String, String>>,
     has_policies: bool,
 }
 
@@ -61,6 +74,43 @@ impl World {
         events: &[Event],
         corrected_by: &[Event],
         policies: Option<&BTreeMap<String, TaskPolicy>>,
+    ) -> Result<Self, AxiomemError> {
+        Self::build_context(title, roster, events, corrected_by, policies, None, None)
+    }
+
+    /// Build a projection with the identity rules of its immutable project.
+    pub fn from_project(
+        config: &crate::ProjectConfig,
+        events: &[Event],
+        corrected_by: &[Event],
+    ) -> Result<Self, AxiomemError> {
+        Self::build_context(
+            config.title.clone(),
+            config.roster.clone(),
+            events,
+            corrected_by,
+            config.policies.as_ref(),
+            config.delegations.as_ref(),
+            config.fact_schema.as_ref(),
+        )
+    }
+
+    fn rules(&self) -> &'static axiomem_ontology::Rules {
+        crate::schema::project_rules(
+            self.has_policies,
+            self.delegations.is_some(),
+            !self.evidence.fact_schema.is_empty(),
+        )
+    }
+
+    fn build_context(
+        title: String,
+        roster: BTreeMap<String, Role>,
+        events: &[Event],
+        corrected_by: &[Event],
+        policies: Option<&BTreeMap<String, TaskPolicy>>,
+        delegations: Option<&BTreeMap<String, String>>,
+        fact_schema: Option<&crate::FactSchema>,
     ) -> Result<Self, AxiomemError> {
         let empty_policies = BTreeMap::new();
         let pol_ref = policies.unwrap_or(&empty_policies);
@@ -80,10 +130,15 @@ impl World {
             history: events.to_vec(),
             evidence: EvidenceState::build(pol_ref, events, corrected_by),
             model: Model::default(),
+            archive: Default::default(),
+            delegations: delegations.cloned(),
             has_policies,
         };
 
-        for e in &world.history.clone() {
+        if let Some(schema) = fact_schema {
+            world.evidence.fact_schema.clone_from(schema);
+        }
+        for e in events {
             world.apply_event(e);
         }
 
@@ -98,11 +153,7 @@ impl World {
             }
         }
 
-        let rules = if has_policies {
-            axiomem_ontology::extended_ontology()
-        } else {
-            axiomem_ontology::work_ontology()
-        };
+        let rules = world.rules();
         let facts = world.emit_facts();
         world.model = rules.run(facts)?;
         Ok(world)
@@ -268,6 +319,8 @@ impl World {
             }
         }
         self.evidence.emit_facts(self, &mut out);
+        self.team_facts(&mut out);
+        self.observation_facts(&mut out);
         for (rev_id, e) in &self.reviews {
             if !self.removed.contains_key(rev_id) && !self.evidence.obsolete_vote(e) {
                 let verdict = e.data.get("verdict").and_then(Value::as_str).unwrap_or("");
@@ -303,6 +356,69 @@ impl World {
             return AdoptionStatus::StaleBasis;
         }
         AdoptionStatus::Active
+    }
+
+    /// A finding is consumable only through a live link on this destination.
+    /// A new approval of the source alone cannot refresh a changed basis.
+    pub fn active_adoptions<'a>(&'a self, task: &'a str) -> impl Iterator<Item = &'a AdoptionLink> {
+        self.adoptions.values().filter(move |link| {
+            link.task == task && self.adoption_status(link) == AdoptionStatus::Active
+        })
+    }
+
+    fn can_consume_adoption(&self, task: &str, finding: &str) -> bool {
+        self.active_adoptions(task)
+            .any(|link| link.finding == finding)
+    }
+
+    fn task_adoptions(&self, task: &str) -> Vec<Value> {
+        self.adoptions
+            .values()
+            .filter(|link| link.task == task)
+            .map(|link| {
+                let status = self.adoption_status(link);
+                let mut row = json!({
+                    "source_task": link.source_task,
+                    "finding": link.finding,
+                    "purpose": link.purpose,
+                    "adopted_by": link.adopted_by,
+                    "adopted_at_seq": link.adopted_at_seq,
+                    "event_id": link.event_id,
+                    "status": status,
+                });
+                if self.delegations.is_some() && status == AdoptionStatus::Active {
+                    row["basis"] = json!(self.required_basis([link.finding.as_str()]));
+                    if !self.evidence.fact_schema.is_empty() {
+                        row["claims"] = self.required_claims([link.finding.as_str()]);
+                    }
+                }
+                row
+            })
+            .collect()
+    }
+
+    /// Current checkpoint or submission whose own inputs have not gone stale.
+    /// A fresh submission may still be awaiting evidence, rejected or disputed.
+    pub fn is_fresh_record(&self, task: &str, id: &str) -> bool {
+        self.focus.get(task).is_some_and(|current| current == id) && !self.model.has(&["stale", id])
+    }
+
+    /// The last reopening explains a missing focus until new work replaces it.
+    pub fn active_reopen(&self, task: &str) -> Option<&Event> {
+        if self.focus.contains_key(task) {
+            return None;
+        }
+        self.history
+            .iter()
+            .rev()
+            .find(|e| e.op == "reopen" && e.data.get("task").and_then(Value::as_str) == Some(task))
+    }
+
+    /// True only for published, valid artifacts, never for drafts.
+    pub fn is_usable_record(&self, id: &str) -> bool {
+        self.model.has(&["published", id])
+            && !self.model.has(&["invalid", id])
+            && !self.model.has(&["stale", id])
     }
 
     /// Computes required upstream inputs (`task -> currently usable focus record ID`).
@@ -449,8 +565,7 @@ impl World {
         )?;
         if is_policy_op(op) && !self.has_policies {
             return Err(AxiomemError::Rejected(
-                "domain evidence operations require a policy-configured project (format = 2)"
-                    .into(),
+                "domain evidence operations require a policy-configured project".into(),
             ));
         }
         crate::schema::check_payload_keys(op, data)?;
@@ -483,9 +598,18 @@ impl World {
                 Some(to) != owner && self.roster.get(to) == Some(&Role::Worker),
                 "target assignee must be a different worker",
             )?;
+            self.check_independence(task, to)?;
         }
 
         if is_policy_op(op) {
+            if op == "attest" {
+                self.check_observation(task, data)?;
+                let artifact = get_str(d, "artifact")?;
+                require(
+                    !m.has(&["ownWork", artifact, actor]),
+                    "an author's principal cannot supply independent evidence for their own artifact",
+                )?;
+            }
             return self.evidence.validate(self, actor, op, d);
         }
 
@@ -514,18 +638,16 @@ impl World {
                 )?;
                 let adopted_refs = parse_adoptions(d)?;
                 for finding_id in &adopted_refs {
-                    let has_active = self.adoptions.values().any(|link| {
-                        link.task == task
-                            && link.finding == *finding_id
-                            && self.adoption_status(link) == AdoptionStatus::Active
-                    });
                     require(
-                        has_active,
+                        self.can_consume_adoption(task, finding_id),
                         format!(
                             "finding '{finding_id}' does not have an active adoption link on task '{task}'"
                         ),
                     )?;
                 }
+                let consumed = || inputs.values().chain(&adopted_refs).map(String::as_str);
+                self.check_basis(d.get("basis"), consumed())?;
+                self.check_claims(d.get("claims"), consumed())?;
                 check_text(get_str(d, "content")?, CONTENT_LIMIT)?;
                 if op == "checkpoint" {
                     check_text(get_str(d, "progress")?, DEFAULT_TEXT_LIMIT)?;
@@ -586,9 +708,7 @@ impl World {
                     format!("finding '{finding}' does not belong to source task '{src_task}'"),
                 )?;
                 require(
-                    m.has(&["published", finding])
-                        && !m.has(&["invalid", finding])
-                        && !m.has(&["stale", finding]),
+                    self.is_usable_record(finding),
                     format!("finding '{finding}' is not currently usable (must be published, valid, and non-stale)"),
                 )?;
             }
@@ -600,10 +720,19 @@ impl World {
                         policy.signers.iter().any(|s| s == actor),
                         "evidence providers cannot substitute for designated independent signers",
                     )?;
-                    if policy.kind == crate::schema::PolicyKind::Research && verdict == "approve" {
+                    if self.evidence.fact_schema.contains_key(task) && verdict == "approve" {
+                        require(!m.has(&["hold", artifact]) && !m.has(&["againstEvidence",artifact]),
+                            "approval requires complete, consistent observations and satisfied evidence policy")?;
+                    } else if policy.kind == crate::schema::PolicyKind::Research
+                        && verdict == "approve"
+                    {
                         require(
                             !m.has(&["hold", artifact]) && !m.has(&["againstEvidence", artifact]),
-                            "research approval requires at least 2 independent supporting roots and zero counterevidence",
+                            if self.delegations.is_some() {
+                                "research approval requires two independent roots, two distinct provider principals and zero counterevidence"
+                            } else {
+                                "research approval requires at least 2 independent supporting roots and zero counterevidence"
+                            },
                         )?;
                     }
                 }
@@ -618,10 +747,11 @@ impl World {
                     "review verdict must be 'approve' or 'reject'",
                 )?;
                 require(
-                    !m.has(&["author", artifact, actor])
+                    self.independent_reviewer(task, actor)
+                        && !m.has(&["author", artifact, actor])
                         && !m.has(&["endorses", artifact, actor])
                         && !m.has(&["opposes", artifact, actor]),
-                    "self-review and duplicate votes are forbidden; withdraw your prior vote first",
+                    "self-review and duplicate votes are forbidden, including through another account of the same principal",
                 )?;
             }
             "withdraw" => {
@@ -658,15 +788,20 @@ impl World {
             return Vec::new();
         };
         let m = &self.model;
-        if !(m.has(&["current", task, v]) && !m.has(&["stale", v])) {
+        if !self.independent_reviewer(task, actor)
+            || !m.has(&["current", task, v])
+            || m.has(&["stale", v])
+        {
             return Vec::new();
         }
         if policy.signers.iter().any(|s| s == actor) {
             if !m.has(&["endorses", v, actor]) && !m.has(&["opposes", v, actor]) {
-                if m.has(&["againstEvidence", v]) {
+                if m.has(&["againstEvidence", v]) || m.has(&["mixedEvidence", v]) {
                     return vec!["investigate"];
                 }
-                if policy.kind == crate::schema::PolicyKind::Release || !m.has(&["hold", v]) {
+                let early_release = policy.kind == PolicyKind::Release
+                    && !self.evidence.fact_schema.contains_key(task);
+                if early_release || !m.has(&["hold", v]) {
                     return vec!["review"];
                 }
             }
@@ -690,17 +825,30 @@ impl World {
             if !slot.actors.iter().any(|a| a == actor) {
                 continue;
             }
+            if m.has(&["missingReading", v, slot_id])
+                && !slot.root.as_ref().is_some_and(|root| {
+                    self.evidence
+                        .retired
+                        .contains_key(&(task.to_owned(), root.clone()))
+                })
+            {
+                return vec!["attest"];
+            }
             match policy.kind {
                 crate::schema::PolicyKind::Release if m.has(&["missingTest", v, slot_id]) => {
                     return vec!["attest"];
                 }
                 crate::schema::PolicyKind::Research => {
                     if let Some(ref root) = slot.root {
+                        let adds_person = self.principal(actor).is_some_and(|person| {
+                            !m.has(&["independentWitnesses", v])
+                                && !m.has(&["supporter", v, person])
+                        });
                         if !self
                             .evidence
                             .retired
                             .contains_key(&(task.to_string(), root.clone()))
-                            && !m.has(&["backs", v, root])
+                            && (!m.has(&["backs", v, root]) || adds_person)
                         {
                             return vec!["attest"];
                         }
@@ -724,7 +872,7 @@ impl World {
             d.get("summary")
         };
         let adoptions = d.get("adoptions").cloned().unwrap_or_else(|| json!([]));
-        Some(json!({
+        let mut description = json!({
             "id": id,
             "task": task,
             "by": e.actor,
@@ -735,10 +883,26 @@ impl World {
             "inputs": d.get("inputs"),
             "adoptions": adoptions,
             "stale": self.model.has(&["stale", id]),
-            "usable": self.model.has(&["published", id]) && !self.model.has(&["invalid", id]),
+            "usable": self.is_usable_record(id),
             "current": self.focus.get(task).map(String::as_str) == Some(id),
             "assurance": self.evidence.status(self, id),
-        }))
+        });
+        if let Some(identity) = self.identity(&e.actor) {
+            description["identity"] = identity;
+            description["basis"] = e.data.get("basis").cloned().unwrap_or_else(|| json!({}));
+        }
+        if let Some(claims) = e.data.get("claims") {
+            description["claims"] = claims.clone();
+            let goals = self
+                .model
+                .facts_of("supportedClaim")
+                .iter()
+                .filter(|a| a[1] == id)
+                .cloned()
+                .collect::<Vec<_>>();
+            description["claim_proof"] = json!(self.model.explain(&goals));
+        }
+        Some(description)
     }
 
     /// Builds the `contract` payload describing roles, allowed operations, and ontology identity.
@@ -752,12 +916,8 @@ impl World {
                 }
             }
         }
-        let rules = if self.has_policies {
-            axiomem_ontology::extended_ontology()
-        } else {
-            axiomem_ontology::work_ontology()
-        };
-        json!({
+        let rules = self.rules();
+        let mut contract = json!({
             "title": self.title,
             "roster": self.roster,
             "role": role,
@@ -765,7 +925,19 @@ impl World {
             "policies": self.evidence.policies,
             "ontology": rules.id(),
             "ontology_fingerprint": rules.fingerprint(),
-        })
+        });
+        if let Some(delegations) = &self.delegations {
+            contract["delegations"] = json!(delegations);
+            contract["identity"] = json!(self.identity(actor));
+            contract["basis_required"] = json!(true);
+            contract["research_rule"] = json!("Two distinct supporting roots, two distinct provider principals and no active counterevidence.");
+            contract["basis_rule"] = json!("For checkpoint and submit, pin all active primary event IDs for each consumed record backed by evidence. Merge resume.required_basis with basis from exactly the consumed adoptions.");
+        }
+        if !self.evidence.fact_schema.is_empty() {
+            contract["fact_schema"] = json!(self.evidence.fact_schema);
+            contract["claim_rule"] = json!("Supply declared facts on positive attestations. Checkpoint and submit must match required_claims and claims from exactly the consumed adoptions.");
+        }
+        contract
     }
 
     /// Builds the `board` overview payload for `actor`.
@@ -786,7 +958,7 @@ impl World {
                     && if self.evidence.policies.contains_key(t) {
                         !self.actions_for(actor, t).is_empty()
                     } else {
-                        m.has(&["needsReview", t])
+                        m.has(&["needsReview", t]) && self.independent_reviewer(t, actor)
                     };
                 let my_turn = m.has(&["canWork", t, actor])
                     || m.has(&["canAccept", t, actor])
@@ -853,7 +1025,10 @@ impl World {
                 .into_iter()
                 .next()
                 .unwrap_or(if blocks.is_empty() { "observe" } else { "wait" })
-        } else if role == Role::Reviewer && m.has(&["needsReview", task]) {
+        } else if role == Role::Reviewer
+            && m.has(&["needsReview", task])
+            && self.independent_reviewer(task, actor)
+        {
             "review"
         } else if !blocks.is_empty() {
             "wait"
@@ -876,9 +1051,58 @@ impl World {
         })
     }
 
+    /// Compact decision state for team catch-up. Compare the actual versions
+    /// and evidence behind a decision even if its display label is unchanged.
+    pub(crate) fn sync_state(&self, actor: &str, task: &str) -> Result<Value, AxiomemError> {
+        let d = self.task_decision(actor, task)?;
+        let mut state = json!({
+            "state":d.state,"owner":d.owner,"next_action":d.action,
+            "record":d.v,"usable":d.v.is_some_and(|id|self.is_usable_record(id)),
+        });
+        if let Some(h) = d.handoff {
+            state["offer"] = json!({"id":h.id,"to":h.data["to"],"checkpoint":h.data["checkpoint"]});
+        }
+        if !d.blocks.is_empty() {
+            state["blocked_by"] = json!(d.blocks);
+        }
+        if !d.req_inputs.is_empty() {
+            state["required_inputs"] = json!(d.req_inputs);
+        }
+        let mut basis = BTreeMap::new();
+        let mut dependencies: BTreeSet<_> = d.req_inputs.into_values().collect();
+        if let Some(id) = d.v {
+            dependencies.insert(id.to_string());
+            dependencies.extend(self.consumed_ids(&self.records[id]));
+            if self.model.has(&["stale", id]) {
+                state["stale"] = json!(true);
+            }
+        }
+        let mut links = BTreeMap::new();
+        for link in self.adoptions.values().filter(|link| link.task == task) {
+            links.insert(&link.event_id, self.adoption_status(link));
+            dependencies.insert(link.finding.clone());
+        }
+        if !links.is_empty() {
+            state["adoptions"] = json!(links);
+        }
+        for id in dependencies {
+            if let Some(change) = self.evidence.changes.get(&id) {
+                basis.insert(id, &change.id);
+            }
+        }
+        if !basis.is_empty() {
+            state["basis_changes"] = json!(basis);
+        }
+        Ok(state)
+    }
+
     fn blocker_contact(&self, blocker: &str, status: &str, reviewers: &[String]) -> Vec<String> {
         let mut contact: Vec<String> = if matches!(status, "REVIEW" | "CONFLICT") {
-            reviewers.to_vec()
+            reviewers
+                .iter()
+                .filter(|id| self.independent_reviewer(blocker, id))
+                .cloned()
+                .collect()
         } else if let Some((o, _)) = self.owner.get(blocker) {
             vec![o.clone()]
         } else {
@@ -901,6 +1125,79 @@ impl World {
             }
         }
         contact
+    }
+
+    /// Cite events that still explain this blocker. A positive test on a
+    /// release cannot explain a missing signature, even if it was the last test.
+    fn blocker_details(&self, task: &str) -> (serde_json::Map<String, Value>, Vec<&str>) {
+        let mut details = serde_json::Map::new();
+        let mut causes = Vec::new();
+        let Some(id) = self.focus.get(task) else {
+            if let Some(event) = self.active_reopen(task) {
+                details.insert("cause".into(), json!({"event": event.id, "op": event.op}));
+                causes.push(event.id.as_str());
+            }
+            return (details, causes);
+        };
+        details.insert("artifact".into(), json!(id));
+        if !self.is_fresh_record(task, id) {
+            return (details, causes);
+        }
+
+        let mut objections = Vec::new();
+        let mut withdrawn = Vec::new();
+        let mut needs_new_signature = false;
+        let has_support = self.model.has(&["support", id]);
+        for (rid, vote) in &self.reviews {
+            if vote.data.get("artifact").and_then(Value::as_str) != Some(id) {
+                continue;
+            }
+            let approval = vote.data["verdict"] == "approve";
+            if let Some(by) = self.removed.get(rid) {
+                if approval && !has_support {
+                    withdrawn.push(json!({"review": rid, "by": by}));
+                    causes.extend([rid.as_str(), by.as_str()]);
+                }
+            } else if !approval {
+                objections.push(rid);
+                causes.push(rid.as_str());
+            } else if !has_support && self.evidence.obsolete_vote(vote) {
+                needs_new_signature = true;
+            }
+        }
+        if !withdrawn.is_empty() {
+            details.insert("withdrawn_reviews".into(), Value::Array(withdrawn));
+        }
+        if !objections.is_empty() {
+            details.insert("objections".into(), json!(objections));
+        }
+        let negatives: Vec<_> = self
+            .evidence
+            .active(id)
+            .into_iter()
+            .filter(|e| matches!(e.data["result"].as_str(), Some("fail" | "refute")))
+            .map(|e| e.id.as_str())
+            .collect();
+        if !negatives.is_empty() {
+            causes.extend(&negatives);
+            details.insert("counterevidence".into(), json!(negatives));
+        }
+        if let Some(ch) = self.evidence.changes.get(id).filter(|ch| {
+            needs_new_signature
+                || negatives.contains(&ch.id.as_str())
+                || self.evidence.voided.values().any(|cause| *cause == ch.id)
+        }) {
+            let mut cause = json!({"event": ch.id, "op": ch.op});
+            causes.push(&ch.id);
+            for key in ["root", "slot"] {
+                if let Some(value) = ch.data[key].as_str() {
+                    cause[key] = json!(value);
+                    causes.push(value);
+                }
+            }
+            details.insert("cause".into(), cause);
+        }
+        (details, causes)
     }
 
     fn record_votes(&self, rec_id: &str) -> Vec<Value> {
@@ -974,23 +1271,6 @@ impl World {
             }
         }
 
-        let task_adoptions: Vec<Value> = self
-            .adoptions
-            .values()
-            .filter(|link| link.task == task)
-            .map(|link| {
-                json!({
-                    "source_task": link.source_task,
-                    "finding": link.finding,
-                    "purpose": link.purpose,
-                    "adopted_by": link.adopted_by,
-                    "adopted_at_seq": link.adopted_at_seq,
-                    "event_id": link.event_id,
-                    "status": self.adoption_status(link),
-                })
-            })
-            .collect();
-
         // Compute explicit old/new diff for required inputs and adopted findings.
         let mut diff = Vec::new();
         if let Some(rec_id) = v {
@@ -1025,8 +1305,7 @@ impl World {
                             .get(finding_id)
                             .and_then(|e| e.data.get("task").and_then(Value::as_str))
                             .unwrap_or("");
-                        let is_usable =
-                            m.has(&["published", finding_id]) && !m.has(&["invalid", finding_id]);
+                        let is_usable = self.can_consume_adoption(task, finding_id);
                         let basis_changed = m.has(&["basisChanged", rec_id, finding_id]);
                         if !is_usable || basis_changed {
                             let mut entry = json!({
@@ -1061,6 +1340,16 @@ impl World {
             goals.push(vec!["stale".into(), rec_id.into()]);
             goals.push(vec!["conflict".into(), rec_id.into()]);
             goals.push(vec!["invalid".into(), rec_id.into()]);
+            if self.delegations.is_some() {
+                if self.roster.get(actor) == Some(&Role::Reviewer) {
+                    for predicate in ["ownWork", "alreadyVoted"] {
+                        goals.push(vec![predicate.into(), rec_id.into(), actor.into()]);
+                    }
+                }
+                for witness in m.values("lostWitness", rec_id) {
+                    goals.push(vec!["lostWitness".into(), rec_id.into(), witness]);
+                }
+            }
         }
         for b in &blocks {
             goals.push(vec!["blockedBy".into(), task.into(), b.clone()]);
@@ -1141,15 +1430,15 @@ impl World {
             .map(|b| {
                 let status = self.state(b);
                 let contact = self.blocker_contact(b, status, &reviewers);
-                json!({
-                    "task": b,
-                    "state": status,
-                    "contact": contact,
-                })
+                let (mut details, _) = self.blocker_details(b);
+                details.insert("task".into(), json!(b));
+                details.insert("state".into(), json!(status));
+                details.insert("contact".into(), json!(contact));
+                Value::Object(details)
             })
             .collect();
 
-        Ok(json!({
+        let mut packet = json!({
             "project": self.title,
             "task": plan,
             "policy": self.evidence.policies.get(task),
@@ -1160,14 +1449,35 @@ impl World {
             "transitions": transfers,
             "last_record": latest,
             "required_inputs": req_inputs,
-            "adoptions": task_adoptions,
+            "adoptions": self.task_adoptions(task),
             "changes": diff,
             "blockers": blockers,
             "evidence": lineage,
             "next_action": action,
             "next_step": suggestion,
             "proof": m.explain(&goals),
-        }))
+        });
+        if self.delegations.is_some() {
+            packet["identity"] = json!(self.identity(actor));
+            if self.roster.get(actor) == Some(&Role::Reviewer) {
+                if let Some(rec_id) = v {
+                    let restrictions: Vec<_> = ["ownWork", "alreadyVoted"]
+                        .into_iter()
+                        .filter(|predicate| m.has(&[predicate, rec_id, actor]))
+                        .collect();
+                    if !restrictions.is_empty() {
+                        packet["review_constraints"] = json!(restrictions);
+                    }
+                }
+            }
+            packet["required_basis"] =
+                json!(self.required_basis(req_inputs.values().map(String::as_str)));
+        }
+        if !self.evidence.fact_schema.is_empty() {
+            packet["required_claims"] =
+                self.required_claims(req_inputs.values().map(String::as_str));
+        }
+        Ok(packet)
     }
 
     /// Builds a compact causal handoff packet with exact decision parity to [`World::resume`].
@@ -1197,8 +1507,24 @@ impl World {
         out.insert("state".into(), json!(state));
         out.insert("owner".into(), json!(owner));
         out.insert("next_action".into(), json!(action));
+        if self.delegations.is_some() {
+            out.insert(
+                "required_basis".into(),
+                json!(self.required_basis(req_inputs.values().map(String::as_str))),
+            );
+        }
+        if !self.evidence.fact_schema.is_empty() {
+            out.insert(
+                "required_claims".into(),
+                self.required_claims(req_inputs.values().map(String::as_str)),
+            );
+        }
         if !req_inputs.is_empty() {
             out.insert("required_inputs".into(), json!(req_inputs));
+        }
+        let links = self.task_adoptions(task);
+        if !links.is_empty() {
+            out.insert("adoptions".into(), Value::Array(links));
         }
 
         let mut causal_ids: Vec<String> = Vec::new();
@@ -1224,7 +1550,9 @@ impl World {
                         rec_obj.insert("adoptions".into(), Value::Array(adopts.clone()));
                     }
                 }
-                if rec_ev.op == "checkpoint" {
+                if m.has(&["stale", rec_id]) {
+                    rec_obj.insert("stale".into(), Value::Bool(true));
+                } else if rec_ev.op == "checkpoint" {
                     if let Some(ns) = rec_ev.data.get("next_step") {
                         rec_obj.insert("next_step".into(), ns.clone());
                     }
@@ -1294,68 +1622,19 @@ impl World {
                 b_obj.insert("state".into(), json!(b_state));
                 b_obj.insert("waiting_on".into(), json!(contact));
 
-                let mut has_cause = false;
-                if let Some(bf) = self.focus.get(b) {
-                    b_obj.insert("artifact".into(), json!(bf));
-                    if let Some(ch) = self.evidence.changes.get(bf) {
-                        has_cause = true;
-                        let mut c_obj = serde_json::Map::new();
-                        c_obj.insert("event".into(), json!(ch.id));
-                        c_obj.insert("op".into(), json!(ch.op));
-                        if let Some(root) = ch.data.get("root").and_then(Value::as_str) {
-                            c_obj.insert("root".into(), json!(root));
-                        }
-                        if let Some(slot) = ch.data.get("slot").and_then(Value::as_str) {
-                            c_obj.insert("slot".into(), json!(slot));
-                        }
-                        b_obj.insert("cause".into(), Value::Object(c_obj));
-
-                        if handoff.is_none() {
-                            push_causal(&mut causal_ids, b);
-                            push_causal(&mut causal_ids, &ch.id);
-                            if let Some(root) = ch.data.get("root").and_then(Value::as_str) {
-                                push_causal(&mut causal_ids, root);
-                            }
-                            if let Some(slot) = ch.data.get("slot").and_then(Value::as_str) {
-                                push_causal(&mut causal_ids, slot);
-                            }
-                        }
-                    }
-                    let withdrawn: Vec<Value> = self
-                        .reviews
-                        .iter()
-                        .filter(|(rid, e)| {
-                            e.data.get("artifact").and_then(Value::as_str) == Some(bf.as_str())
-                                && self.removed.contains_key(*rid)
-                        })
-                        .map(|(rid, _)| {
-                            json!({
-                                "review": rid,
-                                "by": self.removed[rid],
-                            })
-                        })
-                        .collect();
-                    if !withdrawn.is_empty() {
-                        has_cause = true;
-                        b_obj.insert("withdrawn_reviews".into(), Value::Array(withdrawn.clone()));
-                        if handoff.is_none() {
-                            push_causal(&mut causal_ids, b);
-                            for w in &withdrawn {
-                                if let Some(r) = w.get("review").and_then(Value::as_str) {
-                                    push_causal(&mut causal_ids, r);
-                                }
-                                if let Some(by) = w.get("by").and_then(Value::as_str) {
-                                    push_causal(&mut causal_ids, by);
-                                }
-                            }
-                        }
-                    }
-                }
-                if !has_cause && handoff.is_none() {
+                let (details, causes) = self.blocker_details(b);
+                b_obj.extend(details);
+                if handoff.is_none() {
                     push_causal(&mut causal_ids, b);
-                    for (up_task, up_rec) in &satisfied_upstream {
-                        push_causal(&mut causal_ids, up_task);
-                        push_causal(&mut causal_ids, up_rec);
+                    if causes.is_empty() {
+                        for (up_task, up_rec) in &satisfied_upstream {
+                            push_causal(&mut causal_ids, up_task);
+                            push_causal(&mut causal_ids, up_rec);
+                        }
+                    } else {
+                        for id in causes {
+                            push_causal(&mut causal_ids, id);
+                        }
                     }
                 }
                 blocker_items.push(Value::Object(b_obj));
@@ -1396,8 +1675,9 @@ impl World {
                                     .reviews
                                     .iter()
                                     .filter(|(rid, e)| {
-                                        e.data.get("artifact").and_then(Value::as_str)
-                                            == Some(old_id)
+                                        usable_now == Some(old_id)
+                                            && e.data.get("artifact").and_then(Value::as_str)
+                                                == Some(old_id)
                                             && e.data.get("verdict").and_then(Value::as_str)
                                                 == Some("approve")
                                             && !self.removed.contains_key(*rid)
@@ -1424,8 +1704,7 @@ impl World {
                             .get(finding_id)
                             .and_then(|e| e.data.get("task").and_then(Value::as_str))
                             .unwrap_or("");
-                        let is_usable =
-                            m.has(&["published", finding_id]) && !m.has(&["invalid", finding_id]);
+                        let is_usable = self.can_consume_adoption(task, finding_id);
                         let basis_changed = m.has(&["basisChanged", rec_id, finding_id]);
                         if !is_usable || basis_changed {
                             let mut entry = serde_json::Map::new();
@@ -1507,7 +1786,13 @@ impl World {
                                 let providers = policy
                                     .slots
                                     .get(&slot)
-                                    .map(|s| s.actors.clone())
+                                    .map(|s| {
+                                        s.actors
+                                            .iter()
+                                            .filter(|id| self.independent_reviewer(task, id))
+                                            .cloned()
+                                            .collect::<Vec<_>>()
+                                    })
                                     .unwrap_or_default();
                                 if handoff.is_none() {
                                     push_causal(&mut causal_ids, &slot);
@@ -1549,6 +1834,12 @@ impl World {
                         }
                     }
                     PolicyKind::Research => {
+                        if self.delegations.is_some() {
+                            a_obj.insert(
+                                "support_principals".into(),
+                                json!(m.values("supporter", art_id)),
+                            );
+                        }
                         let distinct_support_roots = m.values("backs", art_id);
                         if !distinct_support_roots.is_empty() {
                             a_obj.insert(
@@ -1676,6 +1967,16 @@ impl World {
                             }
                         }
                     }
+                }
+                if self.evidence.fact_schema.contains_key(task) {
+                    a_obj.insert(
+                        "disputed_fields".into(),
+                        json!(m.values("disagreement", art_id)),
+                    );
+                    a_obj.insert(
+                        "missing_readings".into(),
+                        json!(m.values("missingReading", art_id)),
+                    );
                 }
                 out.insert("assurance".into(), Value::Object(a_obj));
             }

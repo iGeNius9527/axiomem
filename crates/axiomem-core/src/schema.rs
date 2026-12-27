@@ -124,6 +124,7 @@ pub struct TaskPolicy {
 
 /// Stored project configuration (`project.config` column in SQLite).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
     pub title: String,
     pub roster: BTreeMap<String, Role>,
@@ -131,10 +132,43 @@ pub struct ProjectConfig {
     pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub policies: Option<BTreeMap<String, TaskPolicy>>,
+    /// Explicit agent -> responsible human. Absent for formats 1 and 2.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delegations: Option<BTreeMap<String, String>>,
+    /// Optional task -> evidence slot -> named field types.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fact_schema: Option<crate::FactSchema>,
+}
+
+impl ProjectConfig {
+    pub fn rules(&self) -> &'static axiomem_ontology::Rules {
+        project_rules(
+            self.policies.is_some(),
+            self.delegations.is_some(),
+            self.fact_schema.is_some(),
+        )
+    }
+}
+
+pub(crate) fn project_rules(
+    policies: bool,
+    team: bool,
+    observations: bool,
+) -> &'static axiomem_ontology::Rules {
+    if observations {
+        axiomem_ontology::observations_ontology()
+    } else if team {
+        axiomem_ontology::team_ontology()
+    } else if policies {
+        axiomem_ontology::extended_ontology()
+    } else {
+        axiomem_ontology::work_ontology()
+    }
 }
 
 /// Immutable project event recorded in SQLite `events.payload`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Event {
     pub seq: usize,
     pub id: String,
@@ -164,7 +198,7 @@ pub struct CommandReceipt {
     pub category: MemoryCategory,
 }
 
-/// Returns true if `op` belongs to the domain assurance extension (`format = 2`).
+/// Returns true if `op` requires a domain assurance policy.
 pub fn is_policy_op(op: &str) -> bool {
     matches!(op, "attest" | "cite" | "retire" | "revoke")
 }
@@ -196,7 +230,7 @@ pub fn required_fields(op: &str) -> Option<&'static [&'static str]> {
 /// Validates that an operation payload object has the expected keys.
 ///
 /// `checkpoint` and `submit` additionally accept an optional `"adoptions"`
-/// array of cross-task finding IDs.
+/// array of cross-task finding IDs. Team records can also pin evidence via `basis`.
 pub fn check_payload_keys(op: &str, data: &Value) -> Result<(), AxiomemError> {
     let required = required_fields(op)
         .ok_or_else(|| AxiomemError::Rejected(format!("unknown operation '{op}'")))?;
@@ -214,7 +248,12 @@ pub fn check_payload_keys(op: &str, data: &Value) -> Result<(), AxiomemError> {
         )?;
     }
     for key in &actual {
-        if !req_set.contains(key) && !(allows_adoptions && *key == "adoptions") {
+        let extra = match *key {
+            "adoptions" | "basis" | "claims" => allows_adoptions,
+            "facts" => op == "attest",
+            _ => false,
+        };
+        if !req_set.contains(key) && !extra {
             return Err(AxiomemError::Rejected(format!(
                 "{op} does not accept field '{key}' (expected: {})",
                 required.join(", ")

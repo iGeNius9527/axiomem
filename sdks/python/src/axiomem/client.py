@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -9,7 +10,10 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Mapping, Optional, Sequence, Union
+
+if TYPE_CHECKING:
+    from ._stdio import StdioTransport
 
 
 class AxiomemError(RuntimeError):
@@ -90,16 +94,29 @@ class AxiomemClient:
         title: str,
         roster: Mapping[str, str],
         policies: Optional[Mapping[str, Any]] = None,
+        *,
+        delegations: Optional[Mapping[str, str]] = None,
+        fact_schema: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Creates a new append-only SQLite store."""
         cfg: Dict[str, Any] = {"title": title, "roster": dict(roster)}
         if policies is not None:
             cfg["policies"] = dict(policies)
+        if delegations is not None:
+            cfg["delegations"] = dict(delegations)
+        if fact_schema is not None:
+            if delegations is None:
+                raise AxiomemError("fact_schema requires explicit team delegations")
+            cfg["fact_schema"] = dict(fact_schema)
         with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tmp:
             json.dump(cfg, tmp, ensure_ascii=False)
             tmp_path = Path(tmp.name)
         try:
-            return _run_cli(self.binary, ["init", str(self.db_path), str(tmp_path)])
+            args = ["init", str(self.db_path), str(tmp_path)]
+            if delegations is not None:
+                # Older binaries must fail before silently dropping identity controls.
+                args.append("--require-team")
+            return _run_cli(self.binary, args)
         finally:
             tmp_path.unlink(missing_ok=True)
 
@@ -110,9 +127,21 @@ class AxiomemClient:
             args.extend(["--stop", str(stop)])
         return _run_cli(self.binary, args)
 
-    def verify(self) -> Dict[str, Any]:
-        """Verifies immutability triggers, ontology fingerprint, and SHA-256 hash chain."""
-        return _run_cli(self.binary, ["verify", str(self.db_path)])
+    def verify(
+        self, *, anchor: Optional[str] = None, replay: bool = False,
+        record: Optional[str] = None, content: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Verify the chain, optionally checking a trusted cursor, every write and exact content."""
+        if (record is None) != (content is None):
+            raise AxiomemError("record and content must be supplied together")
+        args = ["verify", str(self.db_path)]
+        if anchor is not None:
+            args.extend(["--anchor", anchor])
+        if replay:
+            args.append("--replay")
+        if record is not None:
+            args.extend(["--record", record, "--file", "-"])
+        return _run_cli(self.binary, args, stdin_text=content)
 
     def trace(
         self,
@@ -139,15 +168,47 @@ class AxiomemClient:
         """Returns a host-bound AgentSession locked to `actor`."""
         return AgentSession(self, actor)
 
+    @contextmanager
+    def connect(
+        self, actor: str, *, read_only: bool = False, call_log_dir: Optional[Union[str, Path]] = None,
+    ) -> Iterator["AgentSession"]:
+        """Keep an actor-bound MCP process. Logging is opt-in and records only metadata."""
+        from ._stdio import StdioTransport
+        transport = StdioTransport(self.binary, self.db_path, actor, read_only=read_only,
+                                   call_log_dir=Path(call_log_dir) if call_log_dir is not None else None)
+        try:
+            yield AgentSession(self, actor, transport)
+        finally:
+            transport.close()
+
 
 class AgentSession:
     """Actor-bound session exposing Query, Insert, Update/Handoff, and Amend verbs."""
 
-    def __init__(self, client: AxiomemClient, actor: str) -> None:
+    def __init__(self, client: AxiomemClient, actor: str, transport: Optional[StdioTransport] = None) -> None:
         self._client = client
-        self.actor = actor
+        self._actor = actor
+        self._transport = transport
+
+    @property
+    def actor(self) -> str:
+        return self._actor
 
     def _verb(self, verb: str, event_id: str, expected: int, op: str, data: Mapping[str, Any]) -> Dict[str, Any]:
+        if verb == "write" and op == "amend_attest":
+            raise AxiomemError("write_raw takes stored operation 'attest' with replaces")
+        if self._transport is not None:
+            if verb == "write":
+                from .tools import raw_tools
+                if op == "attest" and data.get("replaces") is not None:
+                    op = "amend_attest"
+                verb = next((tool["name"].removeprefix("axiomem_") for tool in raw_tools()[1:]
+                             if op in tool["schema"]["properties"]["operation"]["enum"]), "")
+                if not verb:
+                    raise AxiomemError("unknown operation")
+            return self._transport.call(f"axiomem_{verb}", {
+                "event_id": event_id, "expected": expected, "operation": op, "data": dict(data),
+            })
         payload = json.dumps(dict(data), ensure_ascii=False)
         return _run_cli(
             self._client.binary,
@@ -174,30 +235,40 @@ class AgentSession:
         budget: Optional[int] = None,
         embedder: Optional[str] = None,
         verbose_context: bool = False,
+        task: Optional[str] = None,
+        author: Optional[str] = None,
+        principal: Optional[str] = None,
+        operation: Optional[str] = None,
     ) -> Dict[str, Any]:
+        if task is not None and kind not in ("search", "audit"):
+            raise AxiomemError("field 'task' is only supported for search and audit")
+        if (author is not None or principal is not None or operation is not None) and kind != "audit":
+            raise AxiomemError("author, principal and operation filters require audit")
+        if self._transport is not None:
+            arguments = {
+                "kind": kind, "target": target, "at": at, "known": known, "after": after,
+                "limit": limit, "brief": brief, "budget": budget, "embedder": embedder,
+                "verbose_context": verbose_context, "task": task, "author": author, "principal": principal, "operation": operation,
+            }
+            return self._transport.call("axiomem_query", {k: v for k, v in arguments.items() if v is not None})
         if kind == "search":
-            if target is None:
+            if not isinstance(target, str):
                 raise AxiomemError("missing search query in 'target' for kind='search'")
             return self.search(
                 target,
-                budget=250 if budget is None else int(budget),
+                task=task,
+                budget=250 if budget is None else budget,
                 at=at,
                 known=known,
                 embedder="tfidf" if embedder is None else embedder,
                 verbose_context=verbose_context,
             )
-        if kind == "trace":
-            report = self._client.trace(task=target, at=at, known=known, format="json")
-            return {
-                "actor": self.actor,
-                "head": report["header"]["head"],
-                "at": report["header"]["at"],
-                "known": report["header"]["known"],
-                "data": report,
-            }
+        if kind == "resume_brief":
+            kind, brief = "resume", True
         args = ["query", str(self._client.db_path), self.actor, kind]
-        if target is not None:
-            args.append(target)
+        for option, value in (("--task", task), ("--author", author), ("--principal", principal), ("--operation", operation)):
+            if value is not None:
+                args.extend([option, value])
         if at is not None:
             args.extend(["--at", str(at)])
         if known is not None:
@@ -205,7 +276,23 @@ class AgentSession:
         if brief:
             args.append("--brief")
         args.extend(["--after", str(after), "--limit", str(limit)])
+        if target is not None:
+            args.extend(["--", target])
         return _run_cli(self._client.binary, args)
+
+    def audit(
+        self, target: Optional[str] = None, *, task: Optional[str] = None, author: Optional[str] = None,
+        principal: Optional[str] = None, operation: Optional[str] = None,
+        at: Optional[int] = None, known: Optional[int] = None,
+        after: int = 0, limit: int = 30,
+    ) -> Dict[str, Any]:
+        """Find verified history by id:..., [#seq], related:..., text, or intersecting filters."""
+        return self.query("audit", target, task=task, author=author, principal=principal, operation=operation,
+                          at=at, known=known, after=after, limit=limit)
+
+    def sync(self, cursor: Optional[str] = None, *, limit: int = 30) -> Dict[str, Any]:
+        """Return the current snapshot or one contiguous page since a saved data.cursor."""
+        return self.query("sync", cursor, limit=limit)
 
     def contract(self) -> Dict[str, Any]:
         return self.query("contract")
@@ -217,30 +304,46 @@ class AgentSession:
         self,
         query: str,
         *,
+        task: Optional[str] = None,
         budget: int = 250,
         at: Optional[int] = None,
         known: Optional[int] = None,
         embedder: str = "tfidf",
         verbose_context: bool = False,
     ) -> Dict[str, Any]:
-        """Runs zero-LLM two-stage hierarchical memory retrieval (xMemory)."""
+        """Search active evidence. With task, data.resume describes the same snapshot.
+
+        Supply words or an exact active citation such as 'id:fix' or '[#17]'.
+        The budget covers data.rendered_context only, using ceil(characters / 4).
+        """
+        if not isinstance(query, str) or not query.strip():
+            raise AxiomemError("search query must be a non-empty string")
+        if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 8000:
+            raise AxiomemError("search budget must be an integer between 1 and 8000")
+        if self._transport is not None:
+            return self.query("search", query, task=task, budget=budget, at=at, known=known,
+                              embedder=embedder, verbose_context=verbose_context)
         args = [
             "search",
             str(self._client.db_path),
             self.actor,
-            query,
             "--budget",
-            str(int(budget)),
+            str(budget),
             "--embedder",
             str(embedder),
         ]
+        if task is not None:
+            if not isinstance(task, str) or not task.strip():
+                raise AxiomemError("field 'task' must be a task ID")
+            args.extend(["--task", task])
         if verbose_context:
             args.append("--verbose-context")
         if at is not None:
             args.extend(["--at", str(at)])
         if known is not None:
             args.extend(["--known", str(known)])
-        args.append("--compact")
+        # A model's question may begin with a dash. Treat it as one positional value.
+        args.extend(["--compact", "--", query])
         return _run_cli(self._client.binary, args)
 
     def resume(
@@ -285,6 +388,8 @@ class AgentSession:
         content: str,
         *,
         adoptions: Optional[Sequence[str]] = None,
+        basis: Optional[Mapping[str, Sequence[str]]] = None,
+        claims: Optional[Mapping[str, Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         data: Dict[str, Any] = {
             "task": task,
@@ -293,6 +398,10 @@ class AgentSession:
             "next_step": next_step,
             "content": content,
         }
+        if basis is not None:
+            data["basis"] = dict(basis)
+        if claims is not None:
+            data["claims"] = {key: dict(row) for key, row in claims.items()}
         if adoptions:
             data["adoptions"] = list(adoptions)
         return self._verb("insert", event_id, expected, "checkpoint", data)
@@ -307,6 +416,8 @@ class AgentSession:
         content: str,
         *,
         adoptions: Optional[Sequence[str]] = None,
+        basis: Optional[Mapping[str, Sequence[str]]] = None,
+        claims: Optional[Mapping[str, Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         data: Dict[str, Any] = {
             "task": task,
@@ -314,6 +425,10 @@ class AgentSession:
             "summary": summary,
             "content": content,
         }
+        if basis is not None:
+            data["basis"] = dict(basis)
+        if claims is not None:
+            data["claims"] = {key: dict(row) for key, row in claims.items()}
         if adoptions:
             data["adoptions"] = list(adoptions)
         return self._verb("insert", event_id, expected, "submit", data)
@@ -328,6 +443,8 @@ class AgentSession:
         slot: str,
         result: str,
         evidence: str,
+        *,
+        facts: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._verb(
             "insert",
@@ -342,6 +459,7 @@ class AgentSession:
                 "result": result,
                 "evidence": evidence,
                 "replaces": None,
+                **({"facts": dict(facts)} if facts is not None else {}),
             },
         )
 
@@ -444,6 +562,8 @@ class AgentSession:
         result: str,
         evidence: str,
         replaces: str,
+        *,
+        facts: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._verb(
             "amend",
@@ -458,6 +578,7 @@ class AgentSession:
                 "result": result,
                 "evidence": evidence,
                 "replaces": replaces,
+                **({"facts": dict(facts)} if facts is not None else {}),
             },
         )
 

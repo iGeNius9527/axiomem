@@ -38,6 +38,31 @@ fn write_cmd(
 }
 
 #[test]
+fn blocked_handoff_points_to_the_active_rejection_on_a_transitive_input() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("blocked.sqlite");
+    let case = workflow_scenario();
+    case.apply(&db, None).unwrap();
+    let agent = TeamStore::open(db, "fei").unwrap();
+    let at = Some(case.index_of("challenge"));
+    let brief = agent
+        .read("resume_brief", Some("brief"), at, at, 0, 30)
+        .unwrap();
+    let data = &brief["data"];
+    let cause = data["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["task"] == "source")
+        .unwrap();
+    assert_eq!(cause["objections"], json!(["challenge"]));
+    assert!(data["causal_ids"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("challenge")));
+}
+
+#[test]
 fn plan_dag_validation_and_incremental_extension() {
     let dir = TempDir::new().unwrap();
     let db = dir.path().join("plan.sqlite");

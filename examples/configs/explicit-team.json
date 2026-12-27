@@ -1,0 +1,32 @@
+{
+  "title": "Shared decision brief",
+  "roster": {
+    "lead": "lead",
+    "mei": "worker",
+    "agent_model_a": "worker",
+    "agent_model_b": "worker",
+    "editor": "reviewer",
+    "source_a": "reviewer",
+    "source_b": "reviewer"
+  },
+  "delegations": {
+    "agent_model_a": "lead",
+    "agent_model_b": "mei"
+  },
+  "fact_schema": {
+    "claim": {
+      "lab_a": { "a_before_pct": "integer", "a_after_pct": "integer" },
+      "lab_b": { "b_before_pct": "integer", "b_after_pct": "integer" }
+    }
+  },
+  "policies": {
+    "claim": {
+      "kind": "research",
+      "signers": ["editor"],
+      "slots": {
+        "lab_a": { "actors": ["source_a"], "root": "cohort_a" },
+        "lab_b": { "actors": ["source_b"], "root": "cohort_b" }
+      }
+    }
+  }
+}

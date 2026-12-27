@@ -5,8 +5,9 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use axiomem_core::demo::{release_scenario, research_scenario, workflow_scenario};
-use axiomem_core::{create_store, Role, TaskPolicy, TeamStore};
+use axiomem_core::{create_store, AxiomemError, Role, TaskPolicy, TeamStore, World};
 use axiomem_ontology::sha256_hex_bytes;
+use axiomem_retrieval::{EmbedderMode, RetrievalConfig, TeamMemoryIndex};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -86,15 +87,22 @@ fn task_state(
     Ok(v["data"]["state"].as_str().unwrap_or("").to_string())
 }
 
-pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
-    let mut out = TrackOutput::default();
-    let mut brief_stats = BriefStats::new();
-    let tmp = TempDir::new()?;
+fn matches_slice(world: &World, slice: &Value) -> bool {
+    let states: BTreeMap<_, _> = world.tasks.keys().map(|id| (id, world.state(id))).collect();
+    json!(states) == slice["expected_states"]
+}
 
-    // 1. Real CPython #132888 / #144248 / #161633 3-slice timeline
+// Public timeline, synthetic roles and approvals. No release tag is supplied.
+fn check_cpython(
+    datasets_dir: &Path,
+    tmp: &TempDir,
+    brief_stats: &mut BriefStats,
+    out: &mut TrackOutput,
+) -> Result<(), BenchError> {
     let cpy_doc: Value = serde_json::from_str(&fs::read_to_string(
         datasets_dir.join("handoff/cpython_132888_timeline.json"),
     )?)?;
+    let [main, pending, merged]: [Value; 3] = serde_json::from_value(cpy_doc["slices"].clone())?;
     let roster: BTreeMap<String, Role> = serde_json::from_value(cpy_doc["roster"].clone())?;
     let policies: BTreeMap<String, TaskPolicy> =
         serde_json::from_value(cpy_doc["policies"].clone())?;
@@ -163,28 +171,76 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
     )?;
 
     // Slice 1: main merged, 3.14 not started, advisory blocked & premature submission rejected
-    brief_stats.check(&db, "dev_b", "release_advisory_314", None, None, &mut out)?;
-    let s1_ok = task_state(&db, "dev_a", "fix_main", None, None)? == "DONE"
-        && task_state(&db, "dev_a", "backport_314", None, None)? == "READY"
-        && task_state(&db, "dev_b", "release_advisory_314", None, None)? == "BLOCKED";
-    let premature_adv = TeamStore::open(&db, "dev_b")?
-        .command(
+    brief_stats.check(&db, "dev_b", "release_advisory_314", None, None, out)?;
+    let mut incoming = TeamStore::open(&db, "dev_b")?;
+    let s1_ok = matches_slice(&incoming.project_world(None, None)?.3, &main);
+    let premature_denied = matches!(
+        incoming.command(
             "early-adv",
             head,
             "submit",
             json!({"task": "release_advisory_314", "inputs": {}, "summary": "premature", "content": "shipped"}),
-        )
-        .is_err();
-    if !premature_adv {
+        ),
+        Err(AxiomemError::Rejected(_))
+    );
+    if !premature_denied {
         out.gates.false_accepts += 1;
     }
+    let s1_ok = s1_ok && premature_denied && main["must_reject_premature_advisory"] == true;
 
-    // Slice 2: issue reopened, #161633 reviewed by maintainer, CI pending
+    // Transfer the draft between slices. Once formally submitted and awaiting
+    // CI, the backport is locked for evidence and can no longer be offered.
     let bp_body = "backport PR #161633";
     let bp_sha = sha256_hex_bytes(bp_body.as_bytes());
     send(
         &mut head,
         "dev_a",
+        "save-314",
+        "checkpoint",
+        json!({"task":"backport_314","inputs":{"fix_main":"pr144248"},
+            "progress":"Prepared the 3.14 backport", "next_step":"Submit for review and Windows CI", "content":bp_body}),
+    )?;
+    send(
+        &mut head,
+        "dev_a",
+        "offer-314",
+        "offer",
+        json!({"task":"backport_314","to":"dev_b","checkpoint":"save-314","reason":"Shift change"}),
+    )?;
+    let (_, _, _, offered) = incoming.project_world(None, None)?;
+    let before = offered.resume_brief("dev_b", "backport_314")?;
+    let index = TeamMemoryIndex::for_task(
+        &offered,
+        "backport_314",
+        RetrievalConfig::default(),
+        EmbedderMode::TfIdf,
+    )?;
+    let offer_ok = before["next_action"] == pending["expected_handoff_next_action_before_accept"]
+        && before["handoff"]["checkpoint"] == "save-314"
+        && before["required_inputs"] == json!({"fix_main": "pr144248"})
+        && index
+            .search("#161633", None)
+            .rendered_context
+            .contains(bp_body);
+    send(
+        &mut head,
+        "dev_b",
+        "accept-314",
+        "accept",
+        json!({"task":"backport_314","offer":"offer-314"}),
+    )?;
+    let after = incoming
+        .project_world(None, None)?
+        .3
+        .resume_brief("dev_b", "backport_314")?;
+    let accepted = after["owner"] == pending["expected_handoff_owner_after_accept"]
+        && after["record"]["by"] == "dev_a"
+        && after["next_action"] == "work";
+
+    // Slice 2: the maintainer approved #161633, but Windows CI is still pending.
+    send(
+        &mut head,
+        "dev_b",
         "pr161633",
         "submit",
         json!({"task": "backport_314", "inputs": {"fix_main": "pr144248"}, "summary": "PR #161633 opened", "content": bp_body}),
@@ -196,10 +252,31 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         "review",
         json!({"task": "backport_314", "artifact": "pr161633", "verdict": "approve", "reason": "code approved; CI pending"}),
     )?;
-    brief_stats.check(&db, "dev_a", "backport_314", None, None, &mut out)?;
-    let s2_ok = task_state(&db, "dev_a", "fix_main", None, None)? == "DONE"
-        && task_state(&db, "dev_a", "backport_314", None, None)? == "EVIDENCE"
-        && task_state(&db, "dev_b", "release_advisory_314", None, None)? == "BLOCKED";
+    brief_stats.check(&db, "dev_b", "backport_314", None, None, out)?;
+    let pending_head = head;
+    let (_, _, _, reviewed) = incoming.project_world(None, None)?;
+    let ci = reviewed.resume_brief("ci_bot", "backport_314")?;
+    let bypass_denied = matches!(
+        incoming.command(
+            "skip-ci",
+            head,
+            "checkpoint",
+            json!({"task":"backport_314","inputs":{"fix_main":"pr144248"},
+                "progress":"premature","next_step":"skip CI","content":bp_body}),
+        ),
+        Err(AxiomemError::Rejected(_))
+    );
+    if !bypass_denied || reviewed.is_usable_record("pr161633") {
+        out.gates.false_accepts += 1;
+    }
+    let s2_ok = offer_ok
+        && accepted
+        && bypass_denied
+        && matches_slice(&reviewed, &pending)
+        && ci["next_action"] == "attest"
+        && ci["record"]["sha256"] == bp_sha
+        && ci["assurance"]["missing_slots"]
+            == json!([{"slot":"windows_ci","providers":["ci_bot"]}]);
 
     // Slice 3: CI passes & backport merges; advisory submitted WITHOUT release_tag stays EVIDENCE (merge != release!)
     send(
@@ -223,23 +300,76 @@ pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
         "review",
         json!({"task": "release_advisory_314", "artifact": "adv1", "verdict": "approve", "reason": "wording approved; awaiting release_tag"}),
     )?;
-    brief_stats.check(&db, "dev_b", "release_advisory_314", None, None, &mut out)?;
-    let s3_ok = task_state(&db, "dev_a", "fix_main", None, None)? == "DONE"
-        && task_state(&db, "dev_b", "backport_314", None, None)? == "DONE"
-        && task_state(&db, "dev_b", "release_advisory_314", None, None)? == "EVIDENCE";
-    if !s3_ok {
+    brief_stats.check(&db, "dev_b", "release_advisory_314", None, None, out)?;
+    let (_, _, _, final_world) = incoming.project_world(None, None)?;
+    let release = final_world.resume_brief("release_mgr", "release_advisory_314")?;
+    let self_attest_denied = matches!(
+        incoming.command(
+            "fake-release",
+            head,
+            "attest",
+            json!({"task": "release_advisory_314", "artifact": "adv1",
+                "sha256": sha256_hex_bytes(b"advisory draft"), "slot": "release_tag",
+                "result": "pass", "evidence": "unverified", "replaces": null}),
+        ),
+        Err(AxiomemError::Rejected(_))
+    );
+    if !self_attest_denied {
+        out.gates.unauthorized_or_stale_writes_accepted += 1;
+    }
+    let s3_ok = matches_slice(&final_world, &merged)
+        && merged["merge_is_not_release_verified"] == true
+        && self_attest_denied
+        && release["next_action"] == "attest"
+        && release["assurance"]["missing_slots"]
+            == json!([{"slot":"release_tag","providers":["release_mgr"]}])
+        && !final_world.is_usable_record("adv1");
+    if final_world.is_usable_record("adv1") {
         out.gates.false_accepts += 1;
     }
 
-    let cpy_passed = usize::from(s1_ok && premature_adv) + usize::from(s2_ok) + usize::from(s3_ok);
+    // Re-read the pending slice after the CI event. It must not unlock the
+    // advisory retrospectively or leak the positive CI result into that scope.
+    let (_, _, _, replay) = incoming.project_world(Some(pending_head), Some(head))?;
+    let advisory = |world: &World| {
+        TeamMemoryIndex::for_task(
+            world,
+            "release_advisory_314",
+            RetrievalConfig::default(),
+            EmbedderMode::TfIdf,
+        )
+    };
+    let isolated = matches_slice(&replay, &pending)
+        && advisory(&replay)?
+            .search("id:ci-314", None)
+            .rendered_context
+            .is_empty();
+    if !isolated {
+        out.gates.future_horizon_leaks += 1;
+    }
+    let ci_visible = advisory(&final_world)?
+        .search("id:ci-314", None)
+        .rendered_context
+        .contains("windows-ci green");
+    let cpy_passed =
+        usize::from(s1_ok) + usize::from(s2_ok && isolated) + usize::from(s3_ok && ci_visible);
     out.metrics.push(MetricValue::ratio(
         "handoff.cpython_132888.three_slice_accuracy",
         "handoff",
         "cpython_132888",
         cpy_passed,
         3,
-        "slice1(main merged) + slice2(CI pending) + slice3(merge != release)",
+        format!("Main and premature advisory {s1_ok}. Draft handoff {}. Pending CI and replay {}. Merged without release tag {}.",
+            offer_ok && accepted, s2_ok && isolated, s3_ok && ci_visible),
     ));
+    Ok(())
+}
+
+pub fn run(datasets_dir: &Path) -> Result<TrackOutput, BenchError> {
+    let mut out = TrackOutput::default();
+    let mut brief_stats = BriefStats::new();
+    let tmp = TempDir::new()?;
+    check_cpython(datasets_dir, &tmp, &mut brief_stats, &mut out)?;
 
     // 2. 12 Multi-Agent Memory Operations Scenarios
     let ops_doc: Value = serde_json::from_str(&fs::read_to_string(

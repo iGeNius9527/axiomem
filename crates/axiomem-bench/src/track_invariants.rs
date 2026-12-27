@@ -1,3 +1,5 @@
+mod team;
+
 use std::collections::BTreeSet;
 
 use axiomem_core::demo::{release_scenario, research_scenario};
@@ -114,6 +116,7 @@ pub fn run() -> Result<TrackOutput, BenchError> {
         ));
     }
 
+    team::run(&mut out)?;
     Ok(out)
 }
 

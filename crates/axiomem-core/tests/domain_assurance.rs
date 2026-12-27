@@ -22,6 +22,27 @@ fn release_scenario_blocks_early_approval_and_detects_test_conflict() {
     let db = dir.path().join("release.sqlite");
     let case = release_scenario();
     case.apply(&db, None).unwrap();
+    let session = TeamStore::open(&db, "next").unwrap();
+    let brief = |id: &str| {
+        let at = Some(case.index_of(id));
+        session
+            .read("resume_brief", Some("ship"), at, at, 0, 30)
+            .unwrap()["data"]
+            .clone()
+    };
+
+    // A passing test is not a reason for waiting on a withdrawn approval.
+    let withdrawn = brief("unsign");
+    let blocker = &withdrawn["blockers"][0];
+    assert_eq!(blocker["withdrawn_reviews"][0]["by"], "unsign");
+    assert!(blocker.get("cause").is_none());
+    assert!(withdrawn["record"].get("next_step").is_none());
+    assert_eq!(brief("confirm")["record"]["stale"], Value::Null);
+    assert_eq!(
+        brief("pull")["blockers"][0]["counterevidence"],
+        json!(["edge2"])
+    );
+    assert!(brief("ok3")["changes"][0].get("approved_by").is_none());
 
     // Early approval on v2 without tests remains in EVIDENCE
     let ok2_at = case.index_of("ok2");
@@ -166,6 +187,68 @@ fn research_scenario_deduplicates_sources_and_tracks_basis_change_with_unchanged
     assert!(rendered.contains("[ORPHANED]"));
     assert!(rendered.contains("DONE -> CONFLICT"));
     assert!(rendered.contains("sha256:"));
+}
+
+#[test]
+fn reapproval_does_not_renew_an_adoption_after_an_evidence_change() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("basis.sqlite");
+    let case = research_scenario();
+    case.apply(&db, Some(case.index_of("publish"))).unwrap();
+    let mut lead = TeamStore::open(&db, "lead").unwrap();
+    let mut worker = TeamStore::open(&db, "next").unwrap();
+    lead.command(
+        "branch",
+        10,
+        "plan",
+        json!({"tasks": [
+            {"id":"memo","goal":"Explain results","criteria":"Cite claim","requires":[]}
+        ]}),
+    )
+    .unwrap();
+    lead.command(
+        "own",
+        11,
+        "assign",
+        json!({"task":"memo","to":"next","reason":"handoff"}),
+    )
+    .unwrap();
+    let link = json!({"task":"memo","source_task":"claim","finding":"hyp","purpose":"analysis"});
+    let draft = json!({"task":"memo","inputs":{},"adoptions":["hyp"],"progress":"draft","next_step":"summarize cohort A","content":"draft using A"});
+    worker.command("adopt1", 12, "adopt", link.clone()).unwrap();
+    worker
+        .command("memo1", 13, "checkpoint", draft.clone())
+        .unwrap();
+
+    for (head, id) in [(14, "contrary"), (15, "fix"), (16, "audit")] {
+        let e = &case.events[case.index_of(id) - 1];
+        TeamStore::open(&db, &e.actor)
+            .unwrap()
+            .command(&e.id, head, &e.op, e.data.clone())
+            .unwrap();
+    }
+    let retry = worker.command("adopt1", 12, "adopt", link.clone()).unwrap();
+    assert!(retry.duplicate);
+    assert_eq!(retry.head, 17);
+    assert!(worker
+        .command("memo2", 17, "checkpoint", draft.clone())
+        .is_err());
+    for kind in ["resume", "resume_brief"] {
+        let view = &worker.read(kind, Some("memo"), None, None, 0, 30).unwrap()["data"];
+        assert_eq!(view["state"], "RECHECK");
+        assert_eq!(view["changes"][0]["usable_now"], Value::Null);
+        assert_eq!(view["adoptions"][0]["status"], "stale_basis");
+        assert_eq!(view["adoptions"][0]["event_id"], "adopt1");
+        assert_eq!(view["adoptions"][0]["purpose"], "analysis");
+        assert!(view["record"].get("next_step").is_none());
+    }
+    worker.command("adopt2", 17, "adopt", link).unwrap();
+    let refreshed = resume(&db, "next", "memo", None, None);
+    assert_eq!(refreshed["adoptions"][0]["status"], "active");
+    assert_eq!(refreshed["changes"][0]["usable_now"], "hyp");
+    assert_eq!(refreshed["state"], "RECHECK");
+    worker.command("memo2", 18, "checkpoint", draft).unwrap();
+    assert_eq!(resume(&db, "next", "memo", None, None)["state"], "RUNNING");
 }
 
 #[test]

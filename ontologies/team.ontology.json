@@ -1,0 +1,40 @@
+{
+  "id": "axiomem-team/1",
+  "types": ["Person", "Evidence"],
+  "base": {
+    "humanAccount": ["Agent", "Person"],
+    "delegatedBy": ["Agent", "Person"],
+    "reportsSupport": ["Record", "Agent"],
+    "distinctPeople": ["Person", "Person"],
+    "primaryFor": ["Record", "Evidence"],
+    "reliesOn": ["Record", "Evidence"],
+    "voidEvidence": ["Evidence"]
+  },
+  "derived": {
+    "actsFor": ["Agent", "Person"],
+    "supporter": ["Record", "Person"],
+    "independentWitnesses": ["Record"],
+    "authorPrincipal": ["Record", "Person"],
+    "votePrincipal": ["Record", "Person"],
+    "ownWork": ["Record", "Agent"],
+    "alreadyVoted": ["Record", "Agent"],
+    "lostWitness": ["Record", "Evidence"],
+    "evidenceOrigin": ["Record", "Record", "Evidence"]
+  },
+  "rules": [
+    [1, "direct-person", "actsFor a p", "humanAccount a p"],
+    [1, "delegation", "actsFor a p", "delegatedBy a p"],
+    [1, "responsible-provider", "supporter v p", "reportsSupport v a", "actsFor a p"],
+    [1, "two-people", "independentWitnesses v", "supporter v p", "supporter v q", "distinctPeople p q"],
+    [1, "accountable-author", "authorPrincipal v p", "author v a", "actsFor a p"],
+    [1, "approval-voter", "votePrincipal v p", "endorses v a", "actsFor a p"],
+    [1, "objection-voter", "votePrincipal v p", "opposes v a", "actsFor a p"],
+    [1, "same-author", "ownWork v a", "current t v", "authorPrincipal v p", "actsFor a p"],
+    [1, "same-voter", "alreadyVoted v a", "current t v", "votePrincipal v p", "actsFor a p"],
+    [1, "withdrawn-basis", "lostWitness v e", "reliesOn v e", "voidEvidence e"],
+    [2, "await-distinct-providers", "hold v", "hypothesis v", "!independentWitnesses v"],
+    [2, "lost-evidence", "stale v", "lostWitness v e"],
+    [3, "own-primary", "evidenceOrigin v v e", "primaryFor v e", "!invalid v"],
+    [3, "inherited-primary", "evidenceOrigin w v e", "uses w u", "evidenceOrigin u v e", "!invalid w"]
+  ]
+}

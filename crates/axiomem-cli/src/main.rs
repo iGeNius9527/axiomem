@@ -9,10 +9,10 @@ use axiomem_bench::{
     compare_with_baseline, fact_graph, render_report, run_all_benchmarks, BenchmarkReport,
 };
 use axiomem_core::demo::{release_scenario, research_scenario, workflow_scenario};
-use axiomem_core::{create_store, InitConfig, TeamStore, TraceFormat};
+use axiomem_core::{create_configured_store, InitConfig, TeamStore, TraceFormat};
 use axiomem_retrieval::{EmbedderMode, RenderStyle};
-use axiomem_sdk::AxiomemClient;
-use clap::{Parser, Subcommand, ValueEnum};
+use axiomem_sdk::{AuditOptions, AxiomemClient, SearchOptions};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 
 #[derive(Debug, Parser)]
@@ -32,8 +32,11 @@ enum Commands {
     Init {
         /// Path to the new SQLite database file (must be empty/non-existent).
         db: PathBuf,
-        /// Path to a JSON project configuration file ({title, roster, policies?}).
+        /// JSON configuration ({title, roster, policies?, delegations?, fact_schema?}).
         config: PathBuf,
+        /// Fail unless the configuration explicitly enables human principals.
+        #[arg(long)]
+        require_team: bool,
     },
     /// Insert new accountable memory (plan, checkpoint, submit, attest, cite, review).
     Insert {
@@ -81,7 +84,17 @@ enum Commands {
         actor: String,
         #[arg(value_enum)]
         kind: QueryKind,
+        /// Audit words / id:EVENT / [#SEQ] / related:EVENT / fact:FIELD[=JSON], sync cursor, or task/query/record ID.
         target: Option<String>,
+        /// Filter audit by original event author.
+        #[arg(long)]
+        author: Option<String>,
+        /// Filter audit by the responsible human, including their agents (format 3).
+        #[arg(long)]
+        principal: Option<String>,
+        /// Filter audit by stored operation (for example, attest or withdraw).
+        #[arg(long)]
+        operation: Option<String>,
         #[arg(long)]
         at: Option<usize>,
         #[arg(long)]
@@ -93,15 +106,8 @@ enum Commands {
         /// Return the compact causal projection when querying `resume` (~10x fewer tokens).
         #[arg(long)]
         brief: bool,
-        /// Token budget for adaptive Stage II expansion when querying `search` (1..=8000).
-        #[arg(long, default_value_t = 250)]
-        budget: usize,
-        /// Embedding backend when querying `search` (`tfidf`, `dense`, or `hybrid`).
-        #[arg(long, value_enum, default_value_t = EmbedderArg::Tfidf)]
-        embedder: EmbedderArg,
-        /// Render verbose metadata instead of compact format when querying `search`.
-        #[arg(long)]
-        verbose_context: bool,
+        #[command(flatten)]
+        search: SearchArgs,
         /// Serialize JSON output on a single line without pretty-printing whitespace.
         #[arg(long)]
         compact: bool,
@@ -110,16 +116,10 @@ enum Commands {
     Search {
         db: PathBuf,
         actor: String,
+        /// Search words, or use an exact active citation such as 'id:fix' or '[#17]'.
         query: String,
-        /// Token budget for adaptive Stage II expansion (1..=8000).
-        #[arg(long, default_value_t = 250)]
-        budget: usize,
-        /// Embedding backend (`tfidf`, `dense`, or `hybrid`).
-        #[arg(long, value_enum, default_value_t = EmbedderArg::Tfidf)]
-        embedder: EmbedderArg,
-        /// Render verbose metadata instead of compact format.
-        #[arg(long)]
-        verbose_context: bool,
+        #[command(flatten)]
+        search: SearchArgs,
         #[arg(long)]
         at: Option<usize>,
         #[arg(long)]
@@ -145,7 +145,21 @@ enum Commands {
         format: TraceOutput,
     },
     /// Verify SQLite append-only triggers, ontology fingerprint, and SHA-256 hash chain.
-    Verify { db: PathBuf },
+    Verify {
+        db: PathBuf,
+        /// Require continuity with a trusted sync cursor, including its sequence.
+        #[arg(long)]
+        anchor: Option<String>,
+        /// Revalidate every event under the rules in force at its prefix (slower).
+        #[arg(long)]
+        replay: bool,
+        /// ID of the checkpoint or submission to compare byte for byte.
+        #[arg(long, requires = "file")]
+        record: Option<String>,
+        /// Local artifact, or '-' for stdin. A final newline is significant.
+        #[arg(long, requires = "record")]
+        file: Option<PathBuf>,
+    },
     /// Generate a self-contained synthetic scenario database for quickstart and testing.
     Demo {
         db: PathBuf,
@@ -160,6 +174,12 @@ enum Commands {
         db: PathBuf,
         #[arg(long)]
         actor: String,
+        /// Offer only the query tool and open SQLite read-only.
+        #[arg(long)]
+        read_only: bool,
+        /// Existing host directory for a new metadata-only JSONL log per process.
+        #[arg(long)]
+        call_log_dir: Option<PathBuf>,
     },
     /// Run the multi-track open-source benchmark suite and compare against a saved baseline.
     Bench {
@@ -187,6 +207,39 @@ enum Commands {
         /// Path to a JSON request file ({facts: [[seq, rel, subj, obj], ...], queries: [...]}).
         input: PathBuf,
     },
+}
+
+#[derive(Debug, Args)]
+struct SearchArgs {
+    /// Limit search to this task and usable inputs, or filter audit by task.
+    #[arg(long)]
+    task: Option<String>,
+    /// Estimated token limit for rendered search evidence, excluding JSON metadata and the handoff.
+    #[arg(long, default_value_t = 250)]
+    budget: usize,
+    /// Search embedding backend.
+    #[arg(long, value_enum, default_value_t = EmbedderArg::Tfidf)]
+    embedder: EmbedderArg,
+    /// Render extra provenance in search results.
+    #[arg(long)]
+    verbose_context: bool,
+}
+
+impl SearchArgs {
+    fn options(&self, at: Option<usize>, known: Option<usize>) -> SearchOptions<'_> {
+        SearchOptions {
+            task: self.task.as_deref(),
+            at,
+            known,
+            budget: Some(self.budget),
+            embedder: self.embedder.into_mode(),
+            render_style: if self.verbose_context {
+                RenderStyle::Verbose
+            } else {
+                RenderStyle::Compact
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -221,7 +274,12 @@ enum QueryKind {
     ResumeBrief,
     Record,
     History,
+    Trace,
     Search,
+    /// Search verified history, including retracted or superseded statements.
+    Audit,
+    /// Start a snapshot or pass its returned cursor to catch up on team changes.
+    Sync,
 }
 
 impl QueryKind {
@@ -233,6 +291,9 @@ impl QueryKind {
             QueryKind::ResumeBrief => "resume_brief",
             QueryKind::Record => "record",
             QueryKind::History => "history",
+            QueryKind::Trace => "trace",
+            QueryKind::Audit => "audit",
+            QueryKind::Sync => "sync",
             QueryKind::Search => "search",
         }
     }
@@ -291,12 +352,20 @@ impl RunOutcome {
 
 fn run(cli: Cli) -> Result<RunOutcome, String> {
     match cli.command {
-        Commands::Init { db, config } => {
+        Commands::Init {
+            db,
+            config,
+            require_team,
+        } => {
             let raw =
                 fs::read_to_string(&config).map_err(|e| format!("failed to read config: {e}"))?;
-            let cfg: InitConfig =
-                serde_json::from_str(&raw).map_err(|e| format!("invalid config JSON: {e}"))?;
-            create_store(&db, &cfg.title, cfg.roster, cfg.policies).map_err(|e| e.to_string())?;
+            let cfg: InitConfig = axiomem_core::parse_unique_json(&raw)
+                .and_then(serde_json::from_value)
+                .map_err(|e| format!("invalid config JSON: {e}"))?;
+            if require_team && cfg.delegations.is_none() {
+                return Err("--require-team needs an explicit delegations map".into());
+            }
+            create_configured_store(&db, cfg).map_err(|e| e.to_string())?;
             Ok(RunOutcome::ok(pretty(&json!({
                 "created": db,
                 "head": 0,
@@ -406,14 +475,15 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             actor,
             kind,
             target,
+            author,
+            principal,
+            operation,
             at,
             known,
             after,
             limit,
             brief,
-            budget,
-            embedder,
-            verbose_context,
+            search,
             compact,
         } => {
             let session = AxiomemClient::new(&db)
@@ -424,26 +494,38 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             } else {
                 kind.as_str()
             };
-            let val = if matches!(kind, QueryKind::Search) {
+            if !matches!(kind, QueryKind::Audit)
+                && (author.is_some() || principal.is_some() || operation.is_some())
+            {
+                return Err("--author, --principal and --operation require audit".into());
+            }
+            let val = if matches!(kind, QueryKind::Audit) {
+                session
+                    .audit(
+                        target.as_deref(),
+                        AuditOptions {
+                            task: search.task.as_deref(),
+                            author: author.as_deref(),
+                            principal: principal.as_deref(),
+                            operation: operation.as_deref(),
+                            at,
+                            known,
+                            after,
+                            limit,
+                        },
+                    )
+                    .map_err(|e| e.to_string())?
+            } else if matches!(kind, QueryKind::Search) {
                 let q = target
                     .as_deref()
                     .ok_or_else(|| "missing search query target for kind='search'".to_string())?;
-                let render_style = if verbose_context {
-                    RenderStyle::Verbose
-                } else {
-                    RenderStyle::Compact
-                };
                 session
-                    .search_with_options(
-                        q,
-                        Some(budget),
-                        at,
-                        known,
-                        embedder.into_mode(),
-                        render_style,
-                    )
+                    .search_context(q, search.options(at, known))
                     .map_err(|e| e.to_string())?
             } else {
+                if search.task.is_some() {
+                    return Err("--task is only supported for search and audit".into());
+                }
                 session
                     .query(kind_str, target.as_deref(), at, known, after, limit)
                     .map_err(|e| e.to_string())?
@@ -460,9 +542,7 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             db,
             actor,
             query,
-            budget,
-            embedder,
-            verbose_context,
+            search,
             at,
             known,
             compact,
@@ -470,20 +550,8 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             let session = AxiomemClient::new(&db)
                 .session(&actor)
                 .map_err(|e| e.to_string())?;
-            let render_style = if verbose_context {
-                RenderStyle::Verbose
-            } else {
-                RenderStyle::Compact
-            };
             let val = session
-                .search_with_options(
-                    &query,
-                    Some(budget),
-                    at,
-                    known,
-                    embedder.into_mode(),
-                    render_style,
-                )
+                .search_context(&query, search.options(at, known))
                 .map_err(|e| e.to_string())?;
             let out = if compact {
                 serde_json::to_string(&val).unwrap_or_else(|_| val.to_string())
@@ -516,8 +584,38 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
             };
             Ok(RunOutcome::ok(rendered))
         }
-        Commands::Verify { db } => {
-            let report = TeamStore::verify_integrity(&db).map_err(|e| e.to_string())?;
+        Commands::Verify {
+            db,
+            anchor,
+            replay,
+            record,
+            file,
+        } => {
+            let mut bytes = Vec::new();
+            if let Some(path) = file {
+                let reader: Box<dyn Read> = if path.as_os_str() == "-" {
+                    Box::new(io::stdin())
+                } else {
+                    Box::new(fs::File::open(path).map_err(|e| e.to_string())?)
+                };
+                let max = axiomem_core::schema::CONTENT_LIMIT;
+                reader
+                    .take((max + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| e.to_string())?;
+                if bytes.len() > max {
+                    return Err("artifact exceeds the maximum record size".into());
+                }
+            }
+            let report = TeamStore::verify_with(
+                &db,
+                axiomem_core::VerifyOptions {
+                    anchor: anchor.as_deref(),
+                    replay,
+                    record: record.as_deref().map(|id| (id, bytes.as_slice())),
+                },
+            )
+            .map_err(|e| e.to_string())?;
             Ok(RunOutcome::ok(pretty(
                 &serde_json::to_value(report).unwrap(),
             )))
@@ -541,8 +639,13 @@ fn run(cli: Cli) -> Result<RunOutcome, String> {
                 "hint": format!("Run: axiomem trace {}", db.display()),
             }))))
         }
-        Commands::Mcp { db, actor } => {
-            mcp::run_stdio_server(&db, &actor)?;
+        Commands::Mcp {
+            db,
+            actor,
+            read_only,
+            call_log_dir,
+        } => {
+            mcp::run_stdio_server(&db, &actor, read_only, call_log_dir.as_deref())?;
             Ok(RunOutcome::empty())
         }
         Commands::Bench {
@@ -623,7 +726,7 @@ fn parse_payload(raw: &str) -> Result<Value, String> {
     } else {
         raw.to_string()
     };
-    serde_json::from_str(&text).map_err(|e| format!("invalid JSON payload: {e}"))
+    axiomem_core::parse_unique_json(&text).map_err(|e| format!("invalid JSON payload: {e}"))
 }
 
 fn pretty(val: &Value) -> String {

@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+const OBSERVATIONS_SPEC_JSON: &str = include_str!("../../../ontologies/observations.ontology.json");
+const TEAM_SPEC_JSON: &str = include_str!("../../../ontologies/team.ontology.json");
 const WORK_SPEC_JSON: &str = include_str!("../../../ontologies/work.ontology.json");
 const EVIDENCE_SPEC_JSON: &str = include_str!("../../../ontologies/evidence.ontology.json");
 
@@ -69,6 +71,22 @@ impl OntologySpec {
     pub fn evidence_spec() -> Self {
         serde_json::from_str(EVIDENCE_SPEC_JSON)
             .expect("embedded evidence.ontology.json must be valid")
+    }
+
+    /// Adds human principals, delegated actors and pinned evidence to the
+    /// evidence ontology. Older project fingerprints remain unchanged.
+    pub fn team_spec() -> Self {
+        Self::extended_spec().extend(TEAM_SPEC_JSON)
+    }
+
+    fn extend(mut self, module: &str) -> Self {
+        let other: Self = serde_json::from_str(module).expect("invalid embedded ontology module");
+        self.id = format!("{}+{}", self.id, other.id);
+        self.types.extend(other.types);
+        self.base.extend(other.base);
+        self.derived.extend(other.derived);
+        self.rules.extend(other.rules);
+        self
     }
 
     /// Composes `axiomem-work/1` and `axiomem-evidence/1`.
@@ -644,6 +662,23 @@ pub fn extended_ontology() -> &'static Rules {
     EXTENDED.get_or_init(|| {
         Rules::compile(OntologySpec::extended_spec())
             .expect("embedded extended ontology must compile")
+    })
+}
+
+/// Returns the ontology for explicit human/agent teams (store format 3).
+pub fn team_ontology() -> &'static Rules {
+    static TEAM: OnceLock<Rules> = OnceLock::new();
+    TEAM.get_or_init(|| {
+        Rules::compile(OntologySpec::team_spec()).expect("embedded team ontology must compile")
+    })
+}
+
+/// Optional typed observation and grounded downstream claim rules.
+pub fn observations_ontology() -> &'static Rules {
+    static OBSERVATIONS: OnceLock<Rules> = OnceLock::new();
+    OBSERVATIONS.get_or_init(|| {
+        Rules::compile(OntologySpec::team_spec().extend(OBSERVATIONS_SPEC_JSON))
+            .expect("embedded observation ontology must compile")
     })
 }
 

@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::embed::{build_idf, stem_token, tokenize, Embedder, SparseVec};
-use crate::hierarchy::{ComponentKind, HierarchicalMemory, HierarchyStats, RenderStyle};
+use crate::hierarchy::{
+    ComponentKind, HierarchicalMemory, HierarchyStats, MemoryComponent, RenderStyle,
+};
 
 const GRAPH_EDGE_MIN_SIM: f32 = 0.15;
 const SPARSE_ABS_FLOOR: f32 = 1e-4;
@@ -28,10 +30,37 @@ const SPECIFICITY_SATURATION_RATE: f32 = 0.55;
 
 /// Deterministic character-based token estimate (`ceil(chars / 4)`).
 pub fn estimate_tokens(text: &str) -> usize {
-    if text.is_empty() {
-        0
-    } else {
-        text.chars().count().div_ceil(4)
+    text.chars().count().div_ceil(4)
+}
+
+/// Charge for the actual rendered lines, including separators. Rounding each
+/// line independently can reject an exact fit, especially for short entries.
+#[derive(Clone, Copy)]
+struct ContextBudget {
+    limit: usize,
+    used: usize,
+}
+
+impl ContextBudget {
+    fn new(tokens: usize) -> Self {
+        Self {
+            limit: tokens.saturating_mul(4),
+            used: 0,
+        }
+    }
+
+    fn available(&self) -> usize {
+        self.limit
+            .saturating_sub(self.used)
+            .saturating_sub(usize::from(self.used > 0))
+    }
+
+    fn admit(&mut self, chars: usize) -> bool {
+        if chars > self.available() {
+            return false;
+        }
+        self.used += chars + usize::from(self.used > 0);
+        true
     }
 }
 
@@ -442,6 +471,7 @@ impl RetrievalResult {
     pub fn to_compact_json(&self) -> Value {
         json!({
             "query": self.query,
+            "rendered_context": self.rendered_context,
             "groups": self.selected_groups.iter().map(|g| json!({
                 "id": g.id,
                 "label": g.label,
@@ -510,6 +540,52 @@ fn format_component_line(c: &RetrievedComponent, style: RenderStyle) -> String {
     }
 }
 
+/// Retain the original provenance and the leading state/operation when a
+/// single top hit is larger than the whole budget. Mark every omitted span,
+/// including for text with multibyte characters. Never truncate an ID header.
+fn excerpt_component(
+    component: &mut RetrievedComponent,
+    query: &str,
+    style: RenderStyle,
+    available: usize,
+) -> bool {
+    let full = std::mem::take(&mut component.text);
+    component.tags.push("excerpt".into());
+    let header_len = format_component_line(component, style).chars().count();
+    let room = available.saturating_sub(header_len);
+    if room < 80 {
+        return false;
+    }
+
+    // ASCII folding preserves byte offsets (including those of adjacent CJK).
+    let lower = full.to_ascii_lowercase();
+    let question = query.trim().to_ascii_lowercase();
+    let hit = lower.find(&question).or_else(|| {
+        let mut terms = tokenize(&question);
+        terms.sort_by_key(|term| std::cmp::Reverse(term.len()));
+        terms.iter().take(16).find_map(|term| lower.find(term))
+    });
+    let anchor = hit.map_or(0, |byte| full[..byte].chars().count());
+    let prefix = 80.min(room / 2);
+    let window = room - prefix - 2;
+    let start = anchor
+        .saturating_sub(window / 3)
+        .min(full.chars().count().saturating_sub(window));
+    if start <= prefix {
+        component.text = full.chars().take(room - 1).collect();
+        component.text.push('…');
+    } else {
+        component.text = full.chars().take(prefix).collect();
+        component.text.push('…');
+        let mut tail = full.chars().skip(start);
+        component.text.extend(tail.by_ref().take(window));
+        if tail.next().is_some() {
+            component.text.push('…');
+        }
+    }
+    true
+}
+
 fn format_segment_line(
     id: &str,
     topic: &str,
@@ -545,7 +621,7 @@ enum ExpansionCandidate {
         start_seq: usize,
         end_seq: usize,
         text: String,
-        tokens: usize,
+        chars: usize,
         tier: u8,
     },
     Entry {
@@ -553,7 +629,7 @@ enum ExpansionCandidate {
         seq: usize,
         topic: String,
         text: String,
-        tokens: usize,
+        chars: usize,
         tier: u8,
     },
 }
@@ -573,10 +649,11 @@ impl ExpansionCandidate {
         }
     }
 
-    fn tokens(&self) -> usize {
+    fn chars(&self) -> usize {
         match self {
-            ExpansionCandidate::Segment { tokens, .. }
-            | ExpansionCandidate::Entry { tokens, .. } => *tokens,
+            ExpansionCandidate::Segment { chars, .. } | ExpansionCandidate::Entry { chars, .. } => {
+                *chars
+            }
         }
     }
 
@@ -590,6 +667,35 @@ impl ExpansionCandidate {
 }
 
 impl HierarchicalMemory {
+    /// An entry can be a component's own event or a detail shared by several
+    /// components. Resolve eligibility at query time so detachment, replacement
+    /// and insertion order cannot leave the cached raw text out of sync.
+    fn inactive_raw_ids(&self) -> BTreeSet<&str> {
+        let mut ids = BTreeSet::new();
+        for c in self.components.values().filter(|c| !c.active) {
+            ids.extend(c.detail_entry_ids.iter().map(String::as_str));
+        }
+        for c in self.components.values().filter(|c| c.active) {
+            for id in &c.detail_entry_ids {
+                ids.remove(id.as_str());
+            }
+        }
+        // A detached event itself or an explicitly voided raw entry always wins.
+        ids.extend(
+            self.components
+                .values()
+                .filter(|c| !c.active)
+                .map(|c| c.id.as_str()),
+        );
+        ids.extend(
+            self.raw_entries
+                .values()
+                .filter(|e| !e.active)
+                .map(|e| e.id.as_str()),
+        );
+        ids
+    }
+
     /// Runs two-stage xMemory retrieval using the configured embedder (or default TF-IDF)
     /// and [`CoverageUncertaintyEstimator`].
     pub fn search(&self, query: &str, token_budget: Option<usize>) -> RetrievalResult {
@@ -615,12 +721,120 @@ impl HierarchicalMemory {
         uncertainty: &dyn UncertaintyEstimator,
         token_budget: Option<usize>,
     ) -> RetrievalResult {
+        self.search_embedded(query, &embedder.embed(query), uncertainty, token_budget)
+    }
+
+    /// Stage I can use a disambiguated domain term. Stage II, excerpts and
+    /// the response still use exactly the query supplied by the caller.
+    pub(crate) fn search_embedded(
+        &self,
+        query: &str,
+        query_vec: &SparseVec,
+        uncertainty: &dyn UncertaintyEstimator,
+        token_budget: Option<usize>,
+    ) -> RetrievalResult {
         let budget = token_budget.unwrap_or(self.config.default_token_budget);
-        let query_vec = embedder.embed(query);
-        let superseded_excluded_count = self.count_matching_superseded(&query_vec);
-        let (selected_groups, selected_components) = self.select_backbone(&query_vec);
-        let (expanded_segments, expanded_entries, u_before, u_after, stopped_reason) =
-            self.adaptive_expand(query, &selected_components, uncertainty, budget);
+        let superseded_excluded_count = self.count_matching_superseded(query_vec);
+        let (groups, mut components) = self.select_backbone(query_vec);
+        prefer_primary_sources(query, &mut components);
+        self.finish_search(
+            query,
+            budget,
+            (groups, components),
+            superseded_excluded_count,
+            Some(uncertainty),
+        )
+    }
+
+    /// Resolve a literal ledger reference inside the already scoped index.
+    /// Never expand a reference into similar entries, even on a miss.
+    pub(crate) fn lookup_reference(
+        &self,
+        query: &str,
+        token_budget: Option<usize>,
+        matches: impl Fn(&MemoryComponent) -> bool,
+    ) -> RetrievalResult {
+        let mut excluded = 0;
+        let mut groups = BTreeMap::new();
+        let mut components = Vec::new();
+        for item in self.components.values().filter(|item| matches(item)) {
+            if !item.active {
+                excluded += 1;
+                continue;
+            }
+            let hit = self.component_hit(item, 1.0);
+            if let Some(g) = self.groups.get(&hit.group_id) {
+                groups.entry(&g.id).or_insert_with(|| RetrievedGroup {
+                    id: g.id.clone(),
+                    label: g.label.clone(),
+                    member_count: g.component_ids.len(),
+                    score: 1.0,
+                });
+            }
+            components.push(hit);
+        }
+        self.finish_search(
+            query,
+            token_budget.unwrap_or(self.config.default_token_budget),
+            (groups.into_values().collect(), components),
+            excluded,
+            None,
+        )
+    }
+
+    fn component_hit(&self, c: &MemoryComponent, score: f32) -> RetrievedComponent {
+        RetrievedComponent {
+            id: c.id.clone(),
+            seq: c.seq,
+            kind: c.kind,
+            segment_id: c.segment_id.clone(),
+            maker: c.maker.clone(),
+            group_id: self.component_group_id(&c.id).unwrap_or("").to_string(),
+            text: c.text.clone(),
+            tags: c.tags.clone(),
+            score,
+        }
+    }
+
+    fn finish_search(
+        &self,
+        query: &str,
+        budget: usize,
+        (mut selected_groups, mut selected_components): (
+            Vec<RetrievedGroup>,
+            Vec<RetrievedComponent>,
+        ),
+        superseded_excluded_count: usize,
+        expansion: Option<&dyn UncertaintyEstimator>,
+    ) -> RetrievalResult {
+        // Stage I and Stage II share one budget. Keep the greedy ranking,
+        // skipping oversized lines so a shorter lower-ranked match can fit.
+        let mut remaining = ContextBudget::new(budget);
+        let mut limited = false;
+        let style = self.config.render_style;
+        selected_components.retain_mut(|c| {
+            if remaining.admit(format_component_line(c, style).chars().count()) {
+                return true;
+            }
+            limited = true;
+            remaining.used == 0
+                && excerpt_component(c, query, style, remaining.available())
+                && remaining.admit(format_component_line(c, style).chars().count())
+        });
+        selected_groups.retain(|g| selected_components.iter().any(|c| c.group_id == g.id));
+        let (expanded_segments, expanded_entries, u_before, u_after, mut stopped_reason) =
+            match expansion {
+                Some(uncertainty) => {
+                    self.adaptive_expand(query, &selected_components, uncertainty, budget)
+                }
+                None if selected_components.is_empty() => {
+                    (vec![], vec![], 1.0, 1.0, StopReason::NoCandidates)
+                }
+                None => (vec![], vec![], 0.0, 0.0, StopReason::FullyCovered),
+            };
+        if limited {
+            stopped_reason = StopReason::TokenBudgetExhausted;
+        }
 
         let mut result = RetrievalResult {
             query: query.to_string(),
@@ -665,7 +879,7 @@ impl HierarchicalMemory {
         let mut comp_sims: Vec<(String, f32)> = self
             .components
             .values()
-            .filter(|c| c.active)
+            .filter(|c| c.active && !self.reference_only.contains(&c.id))
             .map(|c| (c.id.clone(), query_vec.cosine(&c.embedding)))
             .collect();
         comp_sims.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -804,20 +1018,7 @@ impl HierarchicalMemory {
 
         let selected_components: Vec<RetrievedComponent> = chosen_comp_indices
             .into_iter()
-            .map(|idx| {
-                let c = &self.components[&cand_comp_ids[idx]];
-                RetrievedComponent {
-                    id: c.id.clone(),
-                    seq: c.seq,
-                    kind: c.kind,
-                    segment_id: c.segment_id.clone(),
-                    maker: c.maker.clone(),
-                    group_id: self.component_group_id(&c.id).unwrap_or("").to_string(),
-                    text: c.text.clone(),
-                    tags: c.tags.clone(),
-                    score: c_raw_sims[idx],
-                }
-            })
+            .map(|idx| self.component_hit(&self.components[&cand_comp_ids[idx]], c_raw_sims[idx]))
             .collect();
 
         (selected_groups, selected_components)
@@ -843,14 +1044,22 @@ impl HierarchicalMemory {
         let has_backbone = !selected_components.is_empty();
         let mut context_texts: Vec<String> =
             selected_components.iter().map(|c| c.text.clone()).collect();
-        let mut used_tokens: usize = selected_components
-            .iter()
-            .map(|c| estimate_tokens(&format_component_line(c, style)) + 1)
-            .sum();
+        let mut budget = ContextBudget::new(token_budget);
 
         let ref_view: Vec<&str> = context_texts.iter().map(String::as_str).collect();
         let u_before = uncertainty.uncertainty(query, &ref_view);
         let mut current_u = u_before;
+        for c in selected_components {
+            if !budget.admit(format_component_line(c, style).chars().count()) {
+                return (
+                    vec![],
+                    vec![],
+                    u_before,
+                    current_u,
+                    StopReason::TokenBudgetExhausted,
+                );
+            }
+        }
 
         let mut seen_texts: BTreeSet<String> = selected_components
             .iter()
@@ -858,6 +1067,8 @@ impl HierarchicalMemory {
             .collect();
         let mut queued_entry_ids: BTreeSet<String> = BTreeSet::new();
         let mut remaining: Vec<ExpansionCandidate> = Vec::new();
+        let mut inactive = self.inactive_raw_ids();
+        inactive.extend(self.reference_only.iter().map(String::as_str));
 
         // Tier 1: active RawEntries directly referenced by `comp.detail_entry_ids`,
         // ordered by parent component score desc.
@@ -874,7 +1085,7 @@ impl HierarchicalMemory {
                 let Some(entry) = self.raw_entries.get(eid) else {
                     continue;
                 };
-                if !entry.active {
+                if inactive.contains(entry.id.as_str()) {
                     continue;
                 }
                 let trimmed = entry.text.trim();
@@ -894,7 +1105,7 @@ impl HierarchicalMemory {
                     seq: entry.seq,
                     topic: entry.topic.clone(),
                     text: entry.text.clone(),
-                    tokens: estimate_tokens(&rendered) + 1,
+                    chars: rendered.chars().count(),
                     tier: 1,
                 });
             }
@@ -913,7 +1124,19 @@ impl HierarchicalMemory {
                 continue;
             };
             let trimmed = seg.text.trim();
-            if !trimmed.is_empty() && seen_texts.insert(trimmed.to_string()) {
+            // A cached aggregate cannot be safely redacted by substring.
+            // Fall back to eligible individual entries for a mixed segment.
+            if !trimmed.is_empty()
+                && seg
+                    .raw_entry_ids
+                    .iter()
+                    .all(|id| self.raw_entries.contains_key(id) && !inactive.contains(id.as_str()))
+                && !self
+                    .components
+                    .values()
+                    .any(|c| !c.active && c.segment_id == seg.id)
+                && seen_texts.insert(trimmed.to_string())
+            {
                 let rendered = format_segment_line(
                     &seg.id,
                     &seg.topic,
@@ -928,7 +1151,7 @@ impl HierarchicalMemory {
                     start_seq: seg.start_seq,
                     end_seq: seg.end_seq,
                     text: seg.text.clone(),
-                    tokens: estimate_tokens(&rendered) + 1,
+                    chars: rendered.chars().count(),
                     tier: 2,
                 });
             }
@@ -943,7 +1166,7 @@ impl HierarchicalMemory {
             let Some(entry) = self.raw_entries.get(&eid) else {
                 continue;
             };
-            if !entry.active {
+            if inactive.contains(entry.id.as_str()) {
                 continue;
             }
             let trimmed = entry.text.trim();
@@ -963,7 +1186,7 @@ impl HierarchicalMemory {
                 seq: entry.seq,
                 topic: entry.topic.clone(),
                 text: entry.text.clone(),
-                tokens: estimate_tokens(&rendered) + 1,
+                chars: rendered.chars().count(),
                 tier: 2,
             });
         }
@@ -1021,8 +1244,8 @@ impl HierarchicalMemory {
                     continue;
                 }
                 any_above_threshold = true;
-                let cost = cand.tokens();
-                if used_tokens + cost > token_budget {
+                let cost = cand.chars();
+                if cost > budget.available() {
                     continue;
                 }
                 let tier = cand.tier();
@@ -1056,7 +1279,7 @@ impl HierarchicalMemory {
 
             let chosen = remaining.remove(best_idx);
             context_texts.push(chosen.text().to_string());
-            used_tokens += best_cost;
+            budget.admit(best_cost);
             current_u = (current_u - best_delta).max(0.0);
 
             match chosen {
@@ -1066,7 +1289,7 @@ impl HierarchicalMemory {
                     start_seq,
                     end_seq,
                     text,
-                    tokens,
+                    chars,
                     tier: _,
                 } => {
                     expanded_segments.push(ExpandedSegment {
@@ -1076,7 +1299,7 @@ impl HierarchicalMemory {
                         end_seq,
                         text,
                         delta_uncertainty: best_delta,
-                        estimated_tokens: tokens.saturating_sub(1),
+                        estimated_tokens: chars.div_ceil(4),
                     });
                 }
                 ExpansionCandidate::Entry {
@@ -1084,7 +1307,7 @@ impl HierarchicalMemory {
                     seq,
                     topic,
                     text,
-                    tokens,
+                    chars,
                     tier: _,
                 } => {
                     expanded_entries.push(ExpandedEntry {
@@ -1093,7 +1316,7 @@ impl HierarchicalMemory {
                         topic,
                         text,
                         delta_uncertainty: best_delta,
-                        estimated_tokens: tokens.saturating_sub(1),
+                        estimated_tokens: chars.div_ceil(4),
                     });
                 }
             }
@@ -1153,10 +1376,18 @@ impl HierarchicalMemory {
         };
         let uncertainty = CoverageUncertaintyEstimator::from_idf(idf, default_idf);
         let u_before = uncertainty.uncertainty(query, &[]);
+        let inactive = if active_only {
+            self.inactive_raw_ids()
+        } else {
+            BTreeSet::new()
+        };
         let mut candidates: Vec<(&crate::hierarchy::RawEntry, f32)> = self
             .raw_entries
             .values()
-            .filter(|e| !active_only || e.active)
+            .filter(|e| {
+                !inactive.contains(e.id.as_str())
+                    && !(active_only && self.reference_only.contains(&e.id))
+            })
             .map(|e| (e, qv.cosine(&embedder.embed(&e.text))))
             .filter(|(_, sim)| *sim > floor)
             .collect();
@@ -1165,7 +1396,9 @@ impl HierarchicalMemory {
         let superseded_excluded_count = if active_only {
             self.raw_entries
                 .values()
-                .filter(|e| !e.active && qv.cosine(&embedder.embed(&e.text)) > floor)
+                .filter(|e| {
+                    inactive.contains(e.id.as_str()) && qv.cosine(&embedder.embed(&e.text)) > floor
+                })
                 .count()
         } else {
             0
@@ -1173,14 +1406,13 @@ impl HierarchicalMemory {
 
         let mut expanded_entries = Vec::new();
         let mut context_texts = Vec::new();
-        let mut used_tokens = 0usize;
+        let mut budget = ContextBudget::new(token_budget);
         let mut current_u = u_before;
         let mut stopped_reason = StopReason::NoCandidates;
 
         for (entry, _sim) in candidates.into_iter().take(k) {
             let rendered = format!("[raw #{} {}] {}", entry.seq, entry.topic, entry.text);
-            let cost = estimate_tokens(&rendered) + 1;
-            if used_tokens + cost > token_budget {
+            if !budget.admit(rendered.chars().count()) {
                 stopped_reason = StopReason::TokenBudgetExhausted;
                 break;
             }
@@ -1189,7 +1421,6 @@ impl HierarchicalMemory {
             let next_u = uncertainty.uncertainty(query, &probe);
             let delta = (current_u - next_u).max(0.0);
             context_texts.push(entry.text.clone());
-            used_tokens += cost;
             current_u = next_u;
             expanded_entries.push(ExpandedEntry {
                 id: entry.id.clone(),
@@ -1197,7 +1428,7 @@ impl HierarchicalMemory {
                 topic: entry.topic.clone(),
                 text: entry.text.clone(),
                 delta_uncertainty: delta,
-                estimated_tokens: cost.saturating_sub(1),
+                estimated_tokens: estimate_tokens(&rendered),
             });
             stopped_reason = StopReason::NoCandidates;
         }
@@ -1232,6 +1463,37 @@ impl HierarchicalMemory {
 
 /// Applies the dense hash-noise floor (`0.08`) only to pure-dense vectors;
 /// sparse and hybrid vectors retain their exact lexical floor.
+/// A vote can repeat the result of an observation in fewer words and outrank
+/// it. When both were selected for the same record, give the primary the first
+/// chance to fit if it covers every query term matched by that vote. Keep
+/// review-specific queries, distinct records and unrelated candidates in order.
+fn prefer_primary_sources(query: &str, hits: &mut [RetrievedComponent]) {
+    if !hits.iter().any(|c| c.kind == ComponentKind::Review) {
+        return;
+    }
+    let terms = word_stem_set(query);
+    for i in 0..hits.len() {
+        if hits[i].kind != ComponentKind::Review {
+            continue;
+        }
+        let Some(record) = hits[i].tags.iter().find(|s| s.starts_with("record:")) else {
+            continue;
+        };
+        let vote = word_stem_set(&hits[i].text);
+        let covered: BTreeSet<_> = terms.intersection(&vote).cloned().collect();
+        if covered.is_empty() {
+            continue;
+        }
+        if let Some(offset) = hits[i + 1..].iter().position(|c| {
+            c.kind == ComponentKind::Attestation
+                && c.tags.contains(record)
+                && covered.is_subset(&word_stem_set(&c.text))
+        }) {
+            hits[i..=i + 1 + offset].rotate_right(1);
+        }
+    }
+}
+
 fn similarity_noise_floor(vec: &SparseVec, sparse_floor: f32) -> f32 {
     if vec.has_dense() && vec.entries.is_empty() {
         DENSE_ABS_FLOOR

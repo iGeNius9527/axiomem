@@ -36,6 +36,8 @@ pub struct TraceEntry {
     pub id: String,
     pub time: String,
     pub actor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub principal: Option<String>,
     pub role: Role,
     pub category: MemoryCategory,
     pub op: String,
@@ -140,11 +142,7 @@ pub fn build_trace(
     task_filter: Option<&str>,
     record_filter: Option<&str>,
 ) -> Result<TraceReport, AxiomemError> {
-    let rules = if config.policies.is_some() {
-        axiomem_ontology::extended_ontology()
-    } else {
-        axiomem_ontology::work_ontology()
-    };
+    let rules = config.rules();
 
     let work_events = &events[..at];
     let late_events = &events[at..known];
@@ -157,13 +155,7 @@ pub fn build_trace(
 
     for i in 1..=at {
         let e = &work_events[i - 1];
-        let w = World::build(
-            config.title.clone(),
-            config.roster.clone(),
-            &work_events[..i],
-            &[],
-            config.policies.as_ref(),
-        )?;
+        let w = World::from_project(config, &work_events[..i], &[])?;
 
         let mut impacts = Vec::new();
         for task_id in w.tasks.keys() {
@@ -242,6 +234,7 @@ pub fn build_trace(
                 id: e.id.clone(),
                 time: e.time.clone(),
                 actor: e.actor.clone(),
+                principal: w.principal(&e.actor).map(String::from),
                 role,
                 category: classify_operation(&e.op, &e.data),
                 op: e.op.clone(),
@@ -256,22 +249,9 @@ pub fn build_trace(
     }
 
     // Final horizon world (with retroactive corrections if known > at).
-    let final_world = World::build(
-        config.title.clone(),
-        config.roster.clone(),
-        work_events,
-        late_events,
-        config.policies.as_ref(),
-    )?;
-
+    let final_world = World::from_project(config, work_events, late_events)?;
     if !late_events.is_empty() {
-        let pure_world = World::build(
-            config.title.clone(),
-            config.roster.clone(),
-            work_events,
-            &[],
-            config.policies.as_ref(),
-        )?;
+        let pure_world = World::from_project(config, work_events, &[])?;
         let mut retro_notes = Vec::new();
         for task_id in final_world.tasks.keys() {
             let before = pure_world.state(task_id);
@@ -317,8 +297,7 @@ pub fn build_trace(
                 kind: ev.op.clone(),
                 by: ev.actor.clone(),
                 sha256_short: sha256_hex_bytes(content.as_bytes())[..12].to_string(),
-                usable: final_world.model.has(&["published", id])
-                    && !final_world.model.has(&["invalid", id]),
+                usable: final_world.is_usable_record(id),
                 stale: final_world.model.has(&["stale", id]),
             })
         });
@@ -333,8 +312,7 @@ pub fn build_trace(
                             dep_task.clone(),
                             InputMark {
                                 record_id: did.to_string(),
-                                usable: final_world.model.has(&["published", did])
-                                    && !final_world.model.has(&["invalid", did]),
+                                usable: final_world.is_usable_record(did),
                                 basis_changed: final_world.model.has(&[
                                     "basisChanged",
                                     rec_id,
@@ -356,10 +334,7 @@ pub fn build_trace(
                 finding: link.finding.clone(),
                 purpose: link.purpose.clone(),
                 adopted_by: link.adopted_by.clone(),
-                status: serde_json::to_value(final_world.adoption_status(link))
-                    .ok()
-                    .and_then(|v| v.as_str().map(String::from))
-                    .unwrap_or_else(|| "unknown".into()),
+                status: final_world.adoption_status(link).as_str().to_owned(),
             })
             .collect();
 
@@ -651,6 +626,12 @@ impl TraceReport {
         if matches!(mode, TraceFormat::Full | TraceFormat::Timeline) {
             out.push_str("\n[Causal Event Timeline]\n");
             for entry in &self.timeline {
+                let actor = match &entry.principal {
+                    Some(person) if person != &entry.actor => {
+                        format!("{} for {}", entry.actor, person)
+                    }
+                    _ => entry.actor.clone(),
+                };
                 let mark = entry
                     .maker_mark_sha256
                     .as_deref()
@@ -661,7 +642,7 @@ impl TraceReport {
                     entry.seq,
                     entry.category.as_str(),
                     entry.op,
-                    entry.actor,
+                    actor,
                     entry.role.as_str(),
                     entry.id,
                     entry.summary,

@@ -18,28 +18,39 @@ fn full_benchmark_suite_passes_all_hard_gates_and_pinpoints_regressions() {
         "expected all safety gates to be zero: {:?}",
         report.safety_gates
     );
-    assert_eq!(report.metrics.len(), 39);
-    // All 35 v0.1.1 metrics plus 3/4 Track 6 metrics hold 1.0; zero-LLM lexical
-    // CoverageUncertaintyEstimator honestly scores 34/35 on multi_fact_recall (q08).
+    assert_eq!(report.metrics.len(), 43);
+    let observations = report
+        .metrics
+        .iter()
+        .find(|m| m.id == "invariants.team.qualified_observations")
+        .unwrap();
+    assert_eq!((observations.passed, observations.total), (3888, 3888));
+    for (name, total) in [
+        ("active_lineage", 12),
+        ("evidence_recall", 12),
+        ("budget_compliance", 216),
+    ] {
+        let metric = report
+            .metrics
+            .iter()
+            .find(|m| m.id == format!("retrieval.team_context.{name}"))
+            .unwrap();
+        assert_eq!(
+            (metric.passed, metric.total),
+            (total, total),
+            "{}",
+            metric.note
+        );
+    }
     for m in &report.metrics {
-        if m.id == "retrieval.xmemory_hierarchy.multi_fact_recall" {
-            assert!(
-                m.score >= 0.97,
-                "unexpectedly low multi_fact_recall: {} ({}/{})",
-                m.score,
-                m.passed,
-                m.total
-            );
-        } else {
-            assert!(
-                (m.score - 1.0).abs() < 1e-6,
-                "expected metric {} to be 1.0, got {} ({}/{})",
-                m.id,
-                m.score,
-                m.passed,
-                m.total
-            );
-        }
+        assert!(
+            (m.score - 1.0).abs() < 1e-6,
+            "expected metric {} to be 1.0, got {} ({}/{})",
+            m.id,
+            m.score,
+            m.passed,
+            m.total
+        );
     }
     assert!(report.overall_quality_score >= 0.999);
 
@@ -48,6 +59,24 @@ fn full_benchmark_suite_passes_all_hard_gates_and_pinpoints_regressions() {
     assert!(self_diff.regressed.is_empty());
     assert!(self_diff.improved.is_empty());
     assert!(!self_diff.should_fail(true));
+
+    // Added metrics have no prior score to compare with.
+    let mut previous = report.clone();
+    previous.metrics.retain(|m| {
+        !matches!(
+            m.dataset.as_str(),
+            "sqlite_team_scenarios" | "team_observation_states"
+        )
+    });
+    let added = compare_with_baseline(&previous, &report);
+    assert_eq!(added.unchanged_count, 39);
+    assert_eq!(added.added.len(), 4);
+    let rendered = render_report(&report, Some(&added));
+    assert_eq!(rendered.matches("+ NEW").count(), 4);
+    assert!(rendered
+        .lines()
+        .filter(|line| line.contains("retrieval.team_context."))
+        .all(|line| line.ends_with("+ NEW")));
 
     // Simulate a concrete regression in PyCOMPSs + an ambiguous statement admission
     let mut degraded = report.clone();

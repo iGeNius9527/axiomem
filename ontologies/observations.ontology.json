@@ -1,0 +1,28 @@
+{
+  "id": "axiomem-observations/1",
+  "types": ["Field", "Scalar"],
+  "base": {
+    "requiresReading": ["Record", "Suite"],
+    "observed": ["Record", "Suite", "Evidence", "Field", "Scalar"],
+    "distinctScalars": ["Scalar", "Scalar"],
+    "reports": ["Record", "Record", "Field", "Scalar"]
+  },
+  "derived": {
+    "slotReported": ["Record", "Suite"],
+    "measured": ["Record", "Field", "Scalar"],
+    "missingReading": ["Record", "Suite"],
+    "disagreement": ["Record", "Field"],
+    "supportedClaim": ["Record", "Record", "Field", "Scalar"]
+  },
+  "rules": [
+    [1, "reported-slot", "slotReported v s", "observed v s e f x"],
+    [1, "primary-value", "measured v f x", "observed v s e f x"],
+    [1, "two-values", "disagreement v f", "measured v f x", "measured v f y", "distinctScalars x y"],
+    [1, "value-conflict", "mixedEvidence v", "disagreement v f"],
+    [2, "missing-measurement", "missingReading v s", "requiresReading v s", "!slotReported v s"],
+    [2, "incomplete-fields", "hold v", "missingReading v s"],
+    [2, "disputed-fields", "hold v", "disagreement v f"],
+    [3, "grounded-report", "supportedClaim w v f x", "reports w v f x", "uses w v", "measured v f x", "!invalid v", "!stale w"],
+    [3, "inherited-report", "supportedClaim w v f x", "reports w v f x", "uses w u", "supportedClaim u v f x", "!invalid u", "!stale w"]
+  ]
+}

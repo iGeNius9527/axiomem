@@ -279,6 +279,62 @@ fn test_supersession_detachment_excludes_component_from_search() {
 }
 
 #[test]
+fn detachment_also_excludes_matching_raw_details_and_cached_segment_text() {
+    let embedder = TfIdfCharWordEmbedder::new();
+    let mut memory = HierarchicalMemory::new(RetrievalConfig::default());
+    let mut old = make_component("old", 1, "shared", "alpha obsolete", &embedder);
+    old.detail_entry_ids = vec!["detail".into(), "common".into()];
+    let mut live = make_component("live", 2, "shared", "alpha live", &embedder);
+    live.detail_entry_ids = vec!["common".into()];
+    for (id, text) in [
+        ("old", "alpha withdrawn CODE-111"),
+        ("detail", "alpha obsolete CODE-222"),
+        ("common", "alpha shared CODE-333"),
+    ] {
+        memory.add_raw_entry(RawEntry {
+            id: id.into(),
+            seq: 1,
+            timestamp: String::new(),
+            topic: "shared".into(),
+            text: text.into(),
+            active: true,
+        });
+    }
+    memory.add_segment(Segment {
+        id: "shared".into(),
+        topic: "shared".into(),
+        start_seq: 1,
+        end_seq: 2,
+        raw_entry_ids: vec!["old".into(), "detail".into(), "common".into()],
+        text: "alpha obsolete withdrawn CODE-111 CODE-222".into(),
+    });
+    memory.insert_component(old);
+    memory.insert_component(live);
+    assert!(memory.detach_superseded("old"));
+    let query = "alpha withdrawn obsolete CODE-111 CODE-222 CODE-333";
+    for result in [
+        memory.search(query, Some(500)),
+        memory.flat_topk_retrieve(query, 10, 500),
+    ] {
+        assert!(
+            !result.rendered_context.contains("CODE-111"),
+            "{}",
+            result.rendered_context
+        );
+        assert!(
+            !result.rendered_context.contains("CODE-222"),
+            "{}",
+            result.rendered_context
+        );
+        assert!(result.rendered_context.contains("CODE-333"));
+    }
+    assert!(memory
+        .flat_topk_retrieve_unfiltered(query, 10, 500)
+        .rendered_context
+        .contains("CODE-222"));
+}
+
+#[test]
 fn test_eq4_stage1_diversity_suppresses_near_duplicates() {
     let docs = [
         "replay rate cohort A verified metric report",

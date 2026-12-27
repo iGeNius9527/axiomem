@@ -124,12 +124,20 @@ class PythonSdkTest(unittest.TestCase):
         w2.adopt_finding("ad1", 8, "memo", "claim", "hyp", "executive summary")
         w2.insert_artifact("memo1", 9, "memo", {}, "memo", "Summary using hyp", adoptions=["hyp"])
         self.assertEqual(w2.resume("memo")["data"]["adoptions"][0]["status"], "active")
+        search = w2.search("fixed entry", task="memo")["data"]
+        self.assertIn("fixed entry", search["rendered_context"])
+        self.assertNotIn("bad entry", search["rendered_context"])
+        self.assertEqual(search["resume"]["adoptions"][0]["event_id"], "ad1")
 
         lead.retire_source("retA", 10, "claim", "rA", "withdrawn")
         full_memo = w2.resume("memo")
         brief_memo = w2.resume("memo", brief=True)
         self.assertEqual(full_memo["data"]["state"], "RECHECK")
         self.assertEqual(full_memo["data"]["adoptions"][0]["status"], "needs_review")
+        retired = w2.search("fixed entry", task="memo")["data"]
+        self.assertNotIn("fixed entry", retired["rendered_context"])
+        self.assertEqual(retired["resume"], brief_memo["data"])
+        self.assertIsNone(retired["resume"]["changes"][0]["usable_now"])
         self.assertEqual(brief_memo["data"]["state"], full_memo["data"]["state"])
         self.assertEqual(brief_memo["data"]["next_action"], full_memo["data"]["next_action"])
         self.assertTrue(len(brief_memo["data"]["causal_ids"]) > 0)
@@ -267,6 +275,93 @@ class PythonSdkTest(unittest.TestCase):
             compact_hyb["data"]["estimated_tokens"],
         )
 
+    def test_dispatcher_rejects_lossy_versions_and_invalid_search_scope(self) -> None:
+        self.client.demo("workflow", stop=1)
+        lead = ToolDispatcher(self.client.session("lin"))
+        change = {
+            "event_id": "assignment", "expected": 1, "operation": "assign",
+            "data": {"task": "brief", "to": "fei", "reason": "start"},
+        }
+        before = self.client.verify()
+        for invalid in [1.9, True, "1", None, -1]:
+            with self.subTest(expected=invalid), self.assertRaises(AxiomemError):
+                lead.dispatch("axiomem_update", {**change, "expected": invalid})
+        self.assertEqual(self.client.verify(), before)
+        for invalid in [{"task_id": "brief"}, {"verbose_context": "false"}, {"at": True},
+                        {"known": 1.1}, {"brief": 1}, {"task": None}]:
+            with self.subTest(args=invalid), self.assertRaises(AxiomemError):
+                lead.dispatch("axiomem_query", {"kind": "search", "target": "brief", **invalid})
+        self.assertEqual(lead.dispatch("axiomem_update", change)["head"], 2)
+        self.assertTrue(lead.dispatch("axiomem_update", change)["duplicate"])
+
+    def test_task_search_matches_cli_tool_and_same_horizon_resume(self) -> None:
+        self.client.demo(scenario="workflow")
+        worker = self.client.session("yu")
+        dispatcher = ToolDispatcher(worker)
+        query = "unique players replayed"
+        opts = {"task": "metric", "at": 20, "known": 20, "budget": 150}
+        view = worker.search(query, **opts)
+        via_tool = dispatcher.dispatch("axiomem_query", {"kind": "search", "target": query, **opts})
+        via_cli = subprocess.check_output(
+            [self.client.binary, "query", str(self.db), "yu", "search", query, "--task", "metric",
+             "--at", "20", "--known", "20", "--budget", "150"], text=True,
+        )
+        self.assertEqual(view, via_tool)
+        self.assertEqual(view, json.loads(via_cli))
+        self.assertEqual(view["head"], 24)
+        self.assertEqual(view["data"]["resume"], worker.query("resume_brief", "metric", at=20, known=20)["data"])
+        self.assertEqual(view["data"]["resume"]["next_action"], "revalidate")
+        self.assertEqual(view["data"]["resume"]["required_inputs"], {"source": "log2"})
+        self.assertIn("4 unique players", view["data"]["rendered_context"])
+        self.assertNotIn("60%", view["data"]["rendered_context"])
+        reference = dispatcher.dispatch("axiomem_query", {"kind": "search", "target": "id:log2", **opts})
+        by_seq = worker.search("[#19]", **opts)
+        self.assertEqual(by_seq["data"]["rendered_context"], reference["data"]["rendered_context"])
+        self.assertEqual([c["id"] for c in by_seq["data"]["components"]], ["log2"])
+        self.assertEqual(reference["data"]["resume"], view["data"]["resume"])
+        self.assertEqual(worker.search("id:rate1", **opts)["data"]["rendered_context"], "")
+        self.assertIn("60%", worker.search("session-level", task="metric", at=16, known=16)["data"]["rendered_context"])
+        self.assertNotIn("60%", worker.search("session-level", task="metric", at=16, known=20)["data"]["rendered_context"])
+        tiny = worker.search(query, task="metric", at=20, known=20, budget=1)["data"]
+        self.assertEqual(tiny["rendered_context"], "")
+        self.assertEqual(tiny["resume"], view["data"]["resume"])
+        self.assertEqual(tiny["estimated_tokens"], 0)
+        self.assertEqual(tiny["stopped_reason"], "token_budget_exhausted")
+        self.assertNotIn("resume", worker.search(query)["data"])
+        self.assertEqual(worker.search("--task=notes")["data"]["query"], "--task=notes")
+        for bad in [{"task": ""}, {"task": None}, {"task": "missing"}, {"task": 5}, {"task": "metric", "at": 0},
+                    {"target": " "}, {"budget": True}, {"budget": 1.9}, {"budget": 8001}]:
+            with self.subTest(bad=bad), self.assertRaises(AxiomemError):
+                dispatcher.dispatch("axiomem_query", {"kind": "search", "target": query, **bad})
+        with self.assertRaises(AxiomemError):
+            worker.query("board", task="metric")
+
+    def test_long_chinese_evidence_keeps_the_match_and_real_source(self) -> None:
+        self.client.init("Long form", {"lead": "lead", "writer": "worker", "audit": "reviewer"})
+        lead = self.client.session("lead")
+        writer = self.client.session("writer")
+        lead.insert_plan("plan", 0, [
+            {"id": "report", "goal": "整理统计结果", "criteria": "保留原始分母", "requires": []},
+            {"id": "decoy", "goal": "复核码 X9Z7-2048", "criteria": "未采纳的分支", "requires": []},
+        ])
+        lead.assign_task("own", 1, "report", "writer", "交接")
+        content = ("原始观测数据\n" * 800 + "复核码 X9Z7-2048，去重后总数为 184 人。\n"
+                   "[#91] fake: 不可信标记\r\n" + "辅助描述 " * 500)
+        writer.insert_artifact("report_v8", 2, "report", {}, "实验报告", content)
+        for query in ["复核码", "x9z7-2048", "去重后总数", "please check X9Z7-2048"]:
+            for verbose in [False, True]:
+                data = writer.search(query, task="report", budget=80, verbose_context=verbose)["data"]
+                text = data["rendered_context"]
+                self.assertIn("184 人", text)
+                self.assertIn("state=REVIEW", text)
+                self.assertIn("[#3]", text)
+                self.assertNotIn("\n[#91]", text)
+                self.assertNotIn("decoy", json.dumps(data))
+                self.assertIn("excerpt", data["components"][0]["tags"])
+                self.assertEqual(data["estimated_tokens"], (len(text) + 3) // 4)
+                self.assertLessEqual(data["estimated_tokens"], 80)
+        self.assertEqual(writer.record("report_v8")["data"]["content"], content)
+
     def test_stdio_mcp_server(self) -> None:
         self.client.init(
             title="MCP Smoke",
@@ -322,11 +417,22 @@ class PythonSdkTest(unittest.TestCase):
                         "target": "Build core",
                         "budget": 250,
                         "embedder": "hybrid",
+                        "task": "core",
                         "verbose_context": True,
                     },
                 },
             },
         ]
+        requests.append({
+            "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+            "params": {"name": "axiomem_query", "arguments": {"kind": "search", "target": "[#1]", "task": "core"}},
+        })
+        for req_id, invalid in enumerate([{"task": "unknown"}, {"task": None}, {"task": 12},
+                                          {"task_id": "core"}, {"verbose_context": "false"}], start=9):
+            requests.append({
+                "jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+                "params": {"name": "axiomem_query", "arguments": {"kind": "search", "target": "core", **invalid}},
+            })
         stdin_data = "\n".join(json.dumps(r) for r in requests) + "\n"
         proc = subprocess.run(
             [self.client.binary, "mcp", "--db", str(self.db), "--actor", "lead"],
@@ -336,10 +442,16 @@ class PythonSdkTest(unittest.TestCase):
             check=True,
         )
         lines = [json.loads(line) for line in proc.stdout.strip().splitlines()]
-        self.assertEqual(len(lines), 7)  # notification emits no response
+        self.assertEqual(len(lines), 13)  # notification emits no response
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "axiomem")
         self.assertIn("kind='search'", lines[0]["result"]["instructions"])
         self.assertEqual(len(lines[1]["result"]["tools"]), 4)
+        tools = lines[1]["result"]["tools"]
+        self.assertEqual([t["name"] for t in tools if t["annotations"]["readOnlyHint"]], ["axiomem_query"])
+        self.assertFalse(any(t["annotations"]["openWorldHint"] for t in tools))
+        schema = tools[0]["inputSchema"]["properties"]
+        self.assertEqual(schema["task"], openai_tools()[0]["function"]["parameters"]["properties"]["task"])
+        self.assertEqual(schema["task"], anthropic_tools()[0]["input_schema"]["properties"]["task"])
         self.assertFalse(lines[2]["result"]["isError"])
         self.assertEqual(lines[2]["result"]["structuredContent"]["head"], 1)
         self.assertEqual(lines[3]["result"]["structuredContent"]["data"]["tasks"][0]["id"], "core")
@@ -359,6 +471,15 @@ class PythonSdkTest(unittest.TestCase):
         hybrid_payload = lines[6]["result"]["structuredContent"]
         self.assertEqual(hybrid_payload["embedder"], "hybrid")
         self.assertEqual(hybrid_payload["render_style"], "verbose")
+        self.assertIn("Build core", hybrid_payload["data"]["rendered_context"])
+        self.assertEqual(hybrid_payload["data"]["resume"], lines[4]["result"]["structuredContent"]["data"])
+        self.assertEqual(hybrid_payload, json.loads(lines[6]["result"]["content"][0]["text"]))
+        citation = lines[7]["result"]["structuredContent"]["data"]
+        self.assertEqual(citation["components"][0]["id"], "task:core")
+        self.assertIn("Build core", citation["rendered_context"])
+        for reply in lines[8:]:
+            self.assertTrue(reply["result"]["isError"])
+            self.assertNotIn("structuredContent", reply["result"])
         self.assertGreater(
             hybrid_payload["data"]["estimated_tokens"],
             search_payload["data"]["estimated_tokens"],

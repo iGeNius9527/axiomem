@@ -99,8 +99,12 @@ pub fn validate_policies(
 #[derive(Debug, Clone)]
 pub struct EvidenceState {
     pub policies: BTreeMap<String, TaskPolicy>,
+    pub(crate) fact_schema: crate::FactSchema,
     pub primary: BTreeMap<String, Event>,
     pub copies: BTreeMap<String, Event>,
+    // A valid citation only points backward, so resolve each hop once on replay.
+    originals: BTreeMap<String, String>,
+    copy_counts: BTreeMap<String, usize>,
     /// Map from voided primary evidence ID -> voiding event ID (`revoke`, replacing `attest`, or `retire`).
     pub voided: BTreeMap<String, String>,
     /// Map from artifact ID -> latest evidence change event (including late corrections).
@@ -120,8 +124,11 @@ impl EvidenceState {
     ) -> Self {
         let mut state = Self {
             policies: policies.clone(),
+            fact_schema: Default::default(),
             primary: BTreeMap::new(),
             copies: BTreeMap::new(),
+            originals: BTreeMap::new(),
+            copy_counts: BTreeMap::new(),
             voided: BTreeMap::new(),
             changes: BTreeMap::new(),
             retired: BTreeMap::new(),
@@ -142,6 +149,11 @@ impl EvidenceState {
                     }
                 }
                 "cite" => {
+                    if let Some(source) = d.get("source").and_then(Value::as_str) {
+                        let original = state.original_id(source).to_owned();
+                        *state.copy_counts.entry(original.clone()).or_default() += 1;
+                        state.originals.insert(e.id.clone(), original);
+                    }
                     state.copies.insert(e.id.clone(), e.clone());
                 }
                 "retire" => {
@@ -238,14 +250,26 @@ impl EvidenceState {
 
     /// Walks citation chains back to the original primary attestation ID.
     pub fn original(&self, id: &str) -> String {
-        let mut cur = id.to_string();
-        while let Some(copy_ev) = self.copies.get(&cur) {
-            match copy_ev.data.get("source").and_then(Value::as_str) {
-                Some(src) => cur = src.to_string(),
-                None => break,
-            }
-        }
-        cur
+        self.original_id(id).to_owned()
+    }
+
+    /// Borrow the primary ID without allocating once per citation hop.
+    pub fn original_id<'a>(&'a self, id: &'a str) -> &'a str {
+        self.originals.get(id).map_or(id, String::as_str)
+    }
+
+    /// Includes indirect citations. Their count never increases corroboration.
+    pub fn citation_count(&self, primary: &str) -> usize {
+        self.copy_counts.get(primary).copied().unwrap_or_default()
+    }
+
+    /// Independent source group of an attestation or citation. Distinct
+    /// primary attestations can still be exports of exactly the same root.
+    pub fn source_root(&self, id: &str) -> Option<&str> {
+        let primary = self.primary.get(self.original_id(id))?;
+        let task = primary.data.get("task")?.as_str()?;
+        let slot = primary.data.get("slot")?.as_str()?;
+        self.policies.get(task)?.slots.get(slot)?.root.as_deref()
     }
 
     /// Returns active (non-voided) primary evidence events for an artifact ID.
@@ -260,8 +284,8 @@ impl EvidenceState {
             .collect()
     }
 
-    /// Returns true if a positive research approval vote has been invalidated by
-    /// a subsequent evidence change on the same artifact.
+    /// Evidence changes invalidate research approvals and approvals of
+    /// release artifacts with declared measurements.
     pub fn obsolete_vote(&self, review_event: &Event) -> bool {
         let Some(d) = review_event.data.as_object() else {
             return false;
@@ -279,7 +303,7 @@ impl EvidenceState {
         let Some(policy) = self.policies.get(task) else {
             return false;
         };
-        if policy.kind != PolicyKind::Research {
+        if policy.kind != PolicyKind::Research && !self.fact_schema.contains_key(task) {
             return false;
         }
         self.changes
@@ -525,7 +549,7 @@ impl EvidenceState {
                 continue;
             }
             let slot = e.data.get("slot").and_then(Value::as_str).unwrap_or("");
-            primary_items.push(json!({
+            let mut item = json!({
                 "id": id,
                 "by": e.actor,
                 "slot": slot,
@@ -534,7 +558,11 @@ impl EvidenceState {
                 "evidence": e.data.get("evidence"),
                 "replaces": e.data.get("replaces"),
                 "void_by": self.voided.get(id),
-            }));
+            });
+            if let Some(facts) = e.data.get("facts") {
+                item["facts"] = facts.clone();
+            }
+            primary_items.push(item);
         }
 
         let mut copies = Vec::new();
@@ -582,6 +610,7 @@ impl EvidenceState {
             "invalid",
             "hold",
             "corroborated",
+            "independentWitnesses",
             "mixedEvidence",
             "againstEvidence",
             "support",
@@ -606,7 +635,17 @@ impl EvidenceState {
             }
         }
 
-        Some(json!({
+        if self.fact_schema.contains_key(task) {
+            for predicate in ["measured", "missingReading", "disagreement"] {
+                goals.extend(
+                    m.facts_of(predicate)
+                        .iter()
+                        .filter(|a| a[1] == artifact_id)
+                        .cloned(),
+                );
+            }
+        }
+        let mut summary = json!({
             "kind": policy.kind,
             "state": state,
             "missing_tests": missing,
@@ -617,6 +656,18 @@ impl EvidenceState {
             "retired_roots": retired_roots,
             "signers": policy.signers,
             "proof": m.explain(&goals),
-        }))
+        });
+        if world.delegations.is_some() && policy.kind == PolicyKind::Research {
+            summary["support_principals"] = json!(m.values("supporter", artifact_id));
+        }
+        if self.fact_schema.contains_key(task) {
+            summary["disputed_fields"] = json!(m.values("disagreement", artifact_id));
+            summary["missing_readings"] = json!(m.values("missingReading", artifact_id));
+            if world.is_usable_record(artifact_id) {
+                summary["verified_facts"] =
+                    world.required_claims([artifact_id])[artifact_id].clone();
+            }
+        }
+        Some(summary)
     }
 }

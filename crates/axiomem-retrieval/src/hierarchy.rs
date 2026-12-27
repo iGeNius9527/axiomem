@@ -78,7 +78,7 @@ pub struct RetrievalConfig {
     pub knn_k: usize,
     /// Size of the initial query candidate pool before kNN expansion (default: `20`).
     pub candidate_pool_size: usize,
-    /// Default Stage II token budget estimated as `chars / 4` (default: `250`).
+    /// Shared rendered context budget for both stages, estimated as `ceil(chars / 4)`.
     pub default_token_budget: usize,
     /// Minimum marginal uncertainty reduction `delta_u` required to admit Stage II evidence (default: `0.01`).
     pub min_uncertainty_reduction: f32,
@@ -237,6 +237,9 @@ pub struct HierarchicalMemory {
     pub components: BTreeMap<String, MemoryComponent>,
     pub groups: BTreeMap<String, MemoryGroup>,
     component_group: BTreeMap<String, String>,
+    // Originals carry semantic weight. The individual references remain
+    // available to exact lookup without skewing retrieval or expansion.
+    pub(crate) reference_only: BTreeSet<String>,
     embedder: TfIdfCharWordEmbedder,
     configured_embedder: Option<ConfiguredEmbedder>,
     dynamic_reassignments: usize,
@@ -254,6 +257,7 @@ impl HierarchicalMemory {
             components: BTreeMap::new(),
             groups: BTreeMap::new(),
             component_group: BTreeMap::new(),
+            reference_only: BTreeSet::new(),
             embedder: TfIdfCharWordEmbedder::new(),
             configured_embedder: None,
             dynamic_reassignments: 0,
@@ -289,7 +293,11 @@ impl HierarchicalMemory {
     /// Re-fits the internal TF-IDF embedder on all stored component and active raw texts.
     pub fn refit_default_embedder(&mut self) {
         let mut texts: Vec<&str> = self.components.values().map(|c| c.text.as_str()).collect();
-        for entry in self.raw_entries.values().filter(|e| e.active) {
+        for entry in self
+            .raw_entries
+            .values()
+            .filter(|e| e.active && !self.reference_only.contains(&e.id))
+        {
             texts.push(entry.text.as_str());
         }
         self.embedder = TfIdfCharWordEmbedder::fit(&texts);
@@ -334,21 +342,34 @@ impl HierarchicalMemory {
     /// and never attached to an active group. Active components run online
     /// attach, optional Fano-bounded split (`max_group_size`), optional singleton
     /// merge, and kNN refresh.
-    pub fn insert_component(&mut self, mut comp: MemoryComponent) {
+    pub fn insert_component(&mut self, comp: MemoryComponent) {
+        self.insert_indexed(comp, false);
+    }
+
+    pub(crate) fn insert_indexed(&mut self, mut comp: MemoryComponent, reference_only: bool) {
         if comp.embedding.norm() > 0.0 {
             comp.embedding.normalize();
         }
         let cid = comp.id.clone();
-        let is_active = comp.active;
+        let is_active = comp.active && !reference_only;
+        if reference_only {
+            self.reference_only.insert(cid.clone());
+        } else {
+            self.reference_only.remove(&cid);
+        }
 
         // Remove any prior group membership for the same component ID.
-        if let Some(old_gid) = self.component_group.remove(&cid) {
-            self.remove_member_from_group(&old_gid, &cid);
+        let old_group = self.component_group.remove(&cid);
+        if let Some(old_gid) = &old_group {
+            self.remove_member_from_group(old_gid, &cid);
         }
 
         self.components.insert(cid.clone(), comp);
         if !is_active {
-            self.rebuild_knn();
+            // Loading an already inactive event never changed the graph.
+            if old_group.is_some() {
+                self.rebuild_knn();
+            }
             return;
         }
 

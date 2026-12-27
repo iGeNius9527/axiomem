@@ -5,7 +5,7 @@
 //! 2. `provenance` — CWLProv/RO-Crate, GLAM Workbench, PyCOMPSs, Galaxy, Snakemake, and Nextflow.
 //! 3. `dirty_rdf` — CSIRO dirty RDF prefix rejection, ambiguous statement quarantine, and support-level retraction.
 //! 4. `handoff` — CPython `#132888` 3-slice timeline & 12 multi-agent memory operations.
-//! 5. `invariants` — Exhaustive 65,536 DAG judgments & 1,940 domain assurance snapshots.
+//! 5. `invariants` — 65,536 DAG judgments, 1,940 assurance snapshots and 3,888 team observation states.
 //! 6. `retrieval` — xMemory-inspired hierarchical memory, Fano-bounded grouping, and Stage II expansion.
 
 pub mod fact_graph;
@@ -452,6 +452,8 @@ pub fn render_report(report: &BenchmarkReport, diff: Option<&ComparisonReport>) 
             } else {
                 format!("▼ {:+.4}", d.delta)
             }
+        } else if diff.is_some_and(|d| d.added.iter().any(|item| item.id == m.id)) {
+            "+ NEW".to_string()
         } else if diff.is_some() {
             "=  0.0000".to_string()
         } else {

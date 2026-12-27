@@ -8,11 +8,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axiomem_core::{AdoptionStatus, AxiomemError, Event, TeamStore, World};
+use axiomem_core::{check_id, require, AdoptionStatus, AxiomemError, Event, TeamStore, World};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::embed::{ConfiguredEmbedder, Embedder, EmbedderMode, TfIdfCharWordEmbedder};
+use crate::embed::{tokenize, ConfiguredEmbedder, Embedder, EmbedderMode, TfIdfCharWordEmbedder};
 use crate::hierarchy::{
     ComponentKind, HierarchicalMemory, HierarchyStats, MemoryComponent, RawEntry, RetrievalConfig,
     Segment,
@@ -40,6 +40,22 @@ struct DraftComponent {
     tags: Vec<String>,
 }
 
+/// Only the destination's own events and exact usable input records (including
+/// their evidence and votes). Never import a source's entire branch or plan.
+struct TaskScope<'a> {
+    task: &'a str,
+    inputs: BTreeSet<String>,
+}
+
+impl TaskScope<'_> {
+    fn includes(&self, world: &World, event: &Event) -> bool {
+        event.data.get("task").and_then(Value::as_str) == Some(self.task)
+            || world
+                .record_of(event)
+                .is_some_and(|id| self.inputs.contains(id))
+    }
+}
+
 impl TeamMemoryIndex {
     /// Decouples a materialized [`World`] using the default [`EmbedderMode::TfIdf`] backend.
     pub fn from_world(world: &World, config: RetrievalConfig) -> Self {
@@ -52,7 +68,38 @@ impl TeamMemoryIndex {
         config: RetrievalConfig,
         mode: EmbedderMode,
     ) -> Self {
-        Self::build_internal(world, config, mode, None)
+        Self::build_internal(world, config, mode, None, None)
+    }
+
+    /// Limits retrieval *before* segment construction, embedding and ranking.
+    /// This is a relevance filter for a shared team store, not an access boundary.
+    pub fn for_task(
+        world: &World,
+        task: &str,
+        config: RetrievalConfig,
+        mode: EmbedderMode,
+    ) -> Result<Self, AxiomemError> {
+        check_id(task)?;
+        require(
+            world.tasks.contains_key(task),
+            format!("unknown task '{task}'"),
+        )?;
+        let inputs = world
+            .required_inputs(task)
+            .into_values()
+            .chain(
+                world
+                    .active_adoptions(task)
+                    .map(|link| link.finding.clone()),
+            )
+            .collect();
+        Ok(Self::build_internal(
+            world,
+            config,
+            mode,
+            None,
+            Some(TaskScope { task, inputs }),
+        ))
     }
 
     /// Decouples a materialized [`World`] and embeds components with a custom [`Embedder`].
@@ -63,7 +110,7 @@ impl TeamMemoryIndex {
         config: RetrievalConfig,
         embedder: &dyn Embedder,
     ) -> Self {
-        Self::build_internal(world, config, EmbedderMode::TfIdf, Some(embedder))
+        Self::build_internal(world, config, EmbedderMode::TfIdf, Some(embedder), None)
     }
 
     fn build_internal(
@@ -71,10 +118,10 @@ impl TeamMemoryIndex {
         config: RetrievalConfig,
         mode: EmbedderMode,
         custom_embedder: Option<&dyn Embedder>,
+        scope: Option<TaskScope<'_>>,
     ) -> Self {
         let at_seq = world.history.last().map(|e| e.seq).unwrap_or(0);
         let mut memory = HierarchicalMemory::new(config);
-        let mut raw_entries: Vec<RawEntry> = Vec::new();
         let mut event_segment: BTreeMap<String, String> = BTreeMap::new();
         let mut task_default_segment: BTreeMap<String, String> = BTreeMap::new();
 
@@ -93,15 +140,10 @@ impl TeamMemoryIndex {
                 let start_seq = run[0].seq;
                 let end_seq = run[run.len() - 1].seq;
                 let seg_id = format!("seg:{topic}:{start_seq}-{end_seq}");
-                let active_lines: Vec<String> = run
-                    .iter()
-                    .filter(|r| r.active)
-                    .map(|r| format!("[#{}] {}", r.seq, r.text))
-                    .collect();
                 let raw_entry_ids: Vec<String> = run.iter().map(|r| r.id.clone()).collect();
-                for r in run.iter() {
+                for r in run.drain(..) {
                     event_segment.insert(r.id.clone(), seg_id.clone());
-                    memory.add_raw_entry(r.clone());
+                    memory.add_raw_entry(r);
                 }
                 task_default_segment
                     .entry(topic.clone())
@@ -112,23 +154,29 @@ impl TeamMemoryIndex {
                     start_seq,
                     end_seq,
                     raw_entry_ids,
-                    text: active_lines.join(" | "),
+                    // Expand individual entries with event IDs. An aggregate copy
+                    // would duplicate the backbone and outlive a later detachment.
+                    text: String::new(),
                 });
-                run.clear();
             };
 
         for e in &world.history {
+            if scope.as_ref().is_some_and(|s| !s.includes(world, e)) {
+                continue;
+            }
             let topic = event_topic(e);
-            let active = is_event_active(world, e);
+            let active = world.event_status(e).is_active();
             let entry = RawEntry {
                 id: e.id.clone(),
                 seq: e.seq,
                 timestamp: e.time.clone(),
                 topic: topic.clone(),
-                text: summarize_event(e),
+                text: context_text(world, e),
                 active,
             };
-            if current_topic.as_deref() != Some(topic.as_str()) {
+            if current_topic.as_deref() != Some(topic.as_str())
+                || current_run.last().is_some_and(|prev| prev.seq + 1 != e.seq)
+            {
                 flush_run(
                     &mut current_run,
                     &mut memory,
@@ -137,7 +185,6 @@ impl TeamMemoryIndex {
                 );
                 current_topic = Some(topic);
             }
-            raw_entries.push(entry.clone());
             current_run.push(entry);
         }
         flush_run(
@@ -148,7 +195,6 @@ impl TeamMemoryIndex {
         );
 
         let mut drafts: Vec<DraftComponent> = Vec::new();
-        let mut emitted_event_ids: BTreeSet<String> = BTreeSet::new();
 
         // 2. Planned task constraints (goal, criteria, requires, live state).
         let plan_seq: BTreeMap<&str, usize> = world
@@ -158,6 +204,9 @@ impl TeamMemoryIndex {
             .map(|e| (e.id.as_str(), e.seq))
             .collect();
         for (task_id, spec) in &world.tasks {
+            if scope.as_ref().is_some_and(|s| s.task != task_id) {
+                continue;
+            }
             let seq = plan_seq.get(spec.plan_id.as_str()).copied().unwrap_or(0);
             let seg_id = task_default_segment
                 .get(task_id)
@@ -175,215 +224,74 @@ impl TeamMemoryIndex {
                 kind: ComponentKind::Constraint,
                 segment_id: seg_id,
                 maker: spec.plan_id.clone(),
-                text: format!(
+                text: single_line(&format!(
                     "task {task_id} state={} goal={} criteria={} requires={req}",
                     world.state(task_id),
                     spec.goal,
                     spec.criteria
-                ),
+                )),
                 active: true,
                 tags: vec![task_id.clone(), world.state(task_id).to_ascii_lowercase()],
             });
         }
 
-        // 3. Artifacts and checkpoints from `world.records`.
-        for (rec_id, e) in &world.records {
-            let task = e
-                .data
-                .get("task")
-                .and_then(Value::as_str)
-                .unwrap_or("global");
-            let is_focus = world.focus.get(task).map(String::as_str) == Some(rec_id.as_str());
-            let is_stale = world.model.has(&["stale", rec_id]);
-            let kind = if e.op == "submit" {
-                ComponentKind::Artifact
-            } else {
-                ComponentKind::Checkpoint
+        // All event-backed components reuse their raw entry's eligibility and
+        // text, so neither expansion nor the flat baseline can bypass it.
+        for e in &world.history {
+            let Some(entry) = memory.raw_entries.get(&e.id) else {
+                continue;
             };
-            let mut tags = vec![task.to_string(), e.op.clone()];
-            if is_stale {
-                tags.push("stale".into());
-            } else if !is_focus {
-                tags.push("superseded".into());
+            if e.op == "plan" {
+                continue;
             }
+            let (kind, tags) = event_metadata(world, e, entry);
             drafts.push(DraftComponent {
-                id: rec_id.clone(),
+                id: e.id.clone(),
                 seq: e.seq,
                 kind,
-                segment_id: event_segment.get(rec_id).cloned().unwrap_or_default(),
+                segment_id: event_segment[&e.id].clone(),
                 maker: format!("{}#{}", e.actor, e.seq),
-                text: summarize_event(e),
-                active: is_focus,
+                text: entry.text.clone(),
+                active: entry.active,
                 tags,
             });
-            emitted_event_ids.insert(rec_id.clone());
         }
 
-        // 4. Primary attestations and citations from `world.evidence`.
-        for (ev_id, e) in &world.evidence.primary {
-            let task = e
-                .data
-                .get("task")
-                .and_then(Value::as_str)
-                .unwrap_or("global");
-            let voided_by = world.evidence.voided.get(ev_id);
-            let mut tags = vec![task.to_string(), "attest".into()];
-            if let Some(slot) = e.data.get("slot").and_then(Value::as_str) {
-                tags.push(slot.to_string());
-            }
-            if let Some(res) = e.data.get("result").and_then(Value::as_str) {
-                tags.push(res.to_string());
-            }
-            if let Some(v) = voided_by {
-                tags.push(format!("voided_by:{v}"));
-            }
-            drafts.push(DraftComponent {
-                id: ev_id.clone(),
-                seq: e.seq,
-                kind: ComponentKind::Attestation,
-                segment_id: event_segment.get(ev_id).cloned().unwrap_or_default(),
-                maker: format!("{}#{}", e.actor, e.seq),
-                text: summarize_event(e),
-                active: voided_by.is_none(),
-                tags,
-            });
-            emitted_event_ids.insert(ev_id.clone());
-        }
-
-        for (cite_id, e) in &world.evidence.copies {
-            let task = e
-                .data
-                .get("task")
-                .and_then(Value::as_str)
-                .unwrap_or("global");
-            let orig = world.evidence.original(cite_id);
-            let voided = world.evidence.voided.contains_key(&orig);
-            let mut tags = vec![task.to_string(), "cite".into(), format!("root:{orig}")];
-            if voided {
-                tags.push("voided".into());
-            }
-            drafts.push(DraftComponent {
-                id: cite_id.clone(),
-                seq: e.seq,
-                kind: ComponentKind::Attestation,
-                segment_id: event_segment.get(cite_id).cloned().unwrap_or_default(),
-                maker: format!("{}#{}", e.actor, e.seq),
-                text: summarize_event(e),
-                active: !voided,
-                tags,
-            });
-            emitted_event_ids.insert(cite_id.clone());
-        }
-
-        // 5. Retirements (including retroactive late retirements from events[at..known]).
+        // A later retirement may invalidate existing evidence. Return just its
+        // correction pointer, never the later free-text reason or a future plan.
         for ((task, root), e) in &world.evidence.retired {
-            let seg_id = event_segment
-                .get(&e.id)
-                .or_else(|| task_default_segment.get(task))
-                .cloned()
-                .unwrap_or_default();
+            if e.seq <= at_seq
+                || scope.as_ref().is_some_and(|s| s.task != task)
+                || !world.evidence.voided.values().any(|cause| *cause == e.id)
+            {
+                continue;
+            }
             drafts.push(DraftComponent {
                 id: e.id.clone(),
                 seq: e.seq,
                 kind: ComponentKind::Retirement,
-                segment_id: seg_id,
+                segment_id: String::new(),
                 maker: format!("{}#{}", e.actor, e.seq),
-                text: summarize_event(e),
+                text: format!("retroactive retire task={task} root={root}"),
                 active: true,
-                tags: vec![task.clone(), "retire".into(), root.clone()],
-            });
-            emitted_event_ids.insert(e.id.clone());
-        }
-
-        // 6. Reviews (excluding withdrawn, obsolete votes, and reviews on superseded artifacts).
-        for (rev_id, e) in &world.reviews {
-            let task = e
-                .data
-                .get("task")
-                .and_then(Value::as_str)
-                .unwrap_or("global");
-            let artifact = e.data.get("artifact").and_then(Value::as_str).unwrap_or("");
-            let withdrawn = world.removed.contains_key(rev_id);
-            let obsolete = world.evidence.obsolete_vote(e);
-            let on_focus = world.focus.get(task).map(String::as_str) == Some(artifact);
-            let mut tags = vec![task.to_string(), "review".into()];
-            if let Some(v) = e.data.get("verdict").and_then(Value::as_str) {
-                tags.push(v.to_string());
-            }
-            if withdrawn {
-                tags.push("withdrawn".into());
-            }
-            if obsolete {
-                tags.push("obsolete".into());
-            }
-            if !on_focus {
-                tags.push("superseded".into());
-            }
-            drafts.push(DraftComponent {
-                id: rev_id.clone(),
-                seq: e.seq,
-                kind: ComponentKind::Review,
-                segment_id: event_segment.get(rev_id).cloned().unwrap_or_default(),
-                maker: format!("{}#{}", e.actor, e.seq),
-                text: summarize_event(e),
-                active: !withdrawn && !obsolete && on_focus,
-                tags,
-            });
-            emitted_event_ids.insert(rev_id.clone());
-        }
-
-        // 7. Scoped cross-task adoptions.
-        for link in world.adoptions.values() {
-            let status = world.adoption_status(link);
-            let active = matches!(status, AdoptionStatus::Active);
-            let status_tag = format!("{status:?}").to_ascii_lowercase();
-            drafts.push(DraftComponent {
-                id: link.event_id.clone(),
-                seq: link.adopted_at_seq,
-                kind: ComponentKind::Adoption,
-                segment_id: event_segment
-                    .get(&link.event_id)
-                    .cloned()
-                    .unwrap_or_default(),
-                maker: format!("{}#{}", link.adopted_by, link.adopted_at_seq),
-                text: format!(
-                    "adoption task={} source_task={} finding={} purpose={} status={status_tag}",
-                    link.task, link.source_task, link.finding, link.purpose
-                ),
-                active,
-                tags: vec![link.task.clone(), link.source_task.clone(), status_tag],
-            });
-            emitted_event_ids.insert(link.event_id.clone());
-        }
-
-        // 8. Remaining ownership/handoff/lifecycle events not already captured above.
-        for e in &world.history {
-            if emitted_event_ids.contains(&e.id) || e.op == "plan" {
-                continue;
-            }
-            let kind = match e.op.as_str() {
-                "assign" | "takeover" | "offer" | "accept" | "cancel" => ComponentKind::Handoff,
-                "retire" => ComponentKind::Retirement,
-                _ => ComponentKind::Event,
-            };
-            let task = event_topic(e);
-            drafts.push(DraftComponent {
-                id: e.id.clone(),
-                seq: e.seq,
-                kind,
-                segment_id: event_segment.get(&e.id).cloned().unwrap_or_default(),
-                maker: format!("{}#{}", e.actor, e.seq),
-                text: summarize_event(e),
-                active: is_event_active(world, e),
-                tags: vec![task, e.op.clone()],
+                tags: vec![
+                    task.clone(),
+                    "retire".into(),
+                    root.clone(),
+                    "retroactive".into(),
+                ],
             });
         }
 
-        // Fit deterministic TF-IDF over all component texts + active raw entries.
-        let mut corpus: Vec<&str> = drafts.iter().map(|d| d.text.as_str()).collect();
-        for entry in raw_entries.iter().filter(|e| e.active) {
-            corpus.push(entry.text.as_str());
-        }
+        // Detached records must not bias term weights in a current snapshot.
+        // Retellings remain available by ID or mark and through audit. Count
+        // each primary once in semantic search regardless of fan-out or depth.
+        let reference_only = |d: &DraftComponent| world.evidence.copies.contains_key(&d.id);
+        let corpus: Vec<&str> = drafts
+            .iter()
+            .filter(|d| d.active && !reference_only(d))
+            .map(|d| d.text.as_str())
+            .collect();
         let embedder = TfIdfCharWordEmbedder::fit(&corpus);
         let configured_embedder = ConfiguredEmbedder::fit_mode(mode, &corpus);
         let uncertainty =
@@ -396,19 +304,27 @@ impl TeamMemoryIndex {
             None => &configured_embedder,
         };
         for d in drafts {
-            let embedding = active_embedder.embed(&d.text);
-            memory.insert_component(MemoryComponent {
-                id: d.id,
-                seq: d.seq,
-                kind: d.kind,
-                segment_id: d.segment_id,
-                maker: d.maker,
-                text: d.text,
-                active: d.active,
-                tags: d.tags,
-                embedding,
-                detail_entry_ids: Vec::new(),
-            });
+            let is_reference = reference_only(&d);
+            let embedding = if is_reference {
+                Default::default()
+            } else {
+                active_embedder.embed(&d.text)
+            };
+            memory.insert_indexed(
+                MemoryComponent {
+                    id: d.id,
+                    seq: d.seq,
+                    kind: d.kind,
+                    segment_id: d.segment_id,
+                    maker: d.maker,
+                    text: d.text,
+                    active: d.active,
+                    tags: d.tags,
+                    embedding,
+                    detail_entry_ids: Vec::new(),
+                },
+                is_reference,
+            );
         }
 
         Self {
@@ -420,9 +336,61 @@ impl TeamMemoryIndex {
         }
     }
 
-    /// Runs two-stage retrieval against this world snapshot using the configured embedder.
+    // Hash-based dense vectors can fall below the noise floor on short
+    // compound source IDs. Expand only a unique match against a live policy
+    // root. Ignore copy text and fragments shared across multiple sources.
+    fn named_root(&self, query: &str) -> Option<&str> {
+        let literal = query.trim();
+        if literal.starts_with("id:") || literal.starts_with("[#") {
+            return None;
+        }
+        let words: BTreeSet<_> = tokenize(query).into_iter().collect();
+        let roots: BTreeSet<_> = self
+            .memory
+            .components
+            .values()
+            .filter(|c| {
+                c.active
+                    && c.kind == ComponentKind::Attestation
+                    && !self.memory.reference_only.contains(&c.id)
+            })
+            .filter_map(|c| c.tags.iter().find_map(|tag| tag.strip_prefix("root:")))
+            .collect();
+        let mut matches = roots
+            .into_iter()
+            .map(|root| {
+                let overlap = tokenize(root)
+                    .into_iter()
+                    .filter(|part| words.contains(part))
+                    .count();
+                (overlap, root)
+            })
+            .filter(|(score, _)| *score > 0)
+            .collect::<Vec<_>>();
+        matches.sort_unstable_by_key(|item| std::cmp::Reverse(item.0));
+        let &(score, root) = matches.first()?;
+        if matches.get(1).is_some_and(|second| second.0 == score)
+            || words.contains(&root.to_ascii_lowercase())
+        {
+            return None;
+        }
+        Some(root)
+    }
+
+    /// Search words, or resolve a literal `id:fix` or `[#17]` in the active snapshot.
     pub fn search(&self, query: &str, token_budget: Option<usize>) -> RetrievalResult {
-        self.memory.search_with(
+        if matches!(self.configured_embedder, ConfiguredEmbedder::Dense(_)) {
+            if let Some(root) = self.named_root(query) {
+                let vector = self.configured_embedder.embed(&format!("{query} {root}"));
+                return self.memory.search_embedded(
+                    query,
+                    &vector,
+                    &self.uncertainty,
+                    token_budget,
+                );
+            }
+        }
+        self.search_with(
             query,
             &self.configured_embedder,
             &self.uncertainty,
@@ -438,6 +406,27 @@ impl TeamMemoryIndex {
         uncertainty: &dyn UncertaintyEstimator,
         token_budget: Option<usize>,
     ) -> RetrievalResult {
+        // Require the complete citation syntax. Bare issue numbers such as
+        // #132888 and ordinary words that happen to be IDs stay searchable.
+        let literal = query.trim();
+        if let Some(id) = literal
+            .strip_prefix("id:")
+            .filter(|id| !id.contains(char::is_whitespace))
+        {
+            return self
+                .memory
+                .lookup_reference(query, token_budget, |item| item.id == id);
+        }
+        if let Some(digits) = literal
+            .strip_prefix("[#")
+            .and_then(|s| s.strip_suffix(']'))
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        {
+            let seq = digits.parse::<usize>().ok();
+            return self
+                .memory
+                .lookup_reference(query, token_budget, |item| Some(item.seq) == seq);
+        }
         self.memory
             .search_with(query, embedder, uncertainty, token_budget)
     }
@@ -487,7 +476,7 @@ pub fn search_store_with_mode(
     config: RetrievalConfig,
     mode: EmbedderMode,
 ) -> Result<RetrievalResult, AxiomemError> {
-    let (_head, _t, _k, world) = store.project_world(at, known)?;
+    let (_head, _t, _k, world) = store.shared_world(at, known)?;
     let index = TeamMemoryIndex::from_world_with_mode(&world, config, mode);
     Ok(index.search(query, None))
 }
@@ -685,34 +674,115 @@ fn event_topic(e: &Event) -> String {
     "global".to_string()
 }
 
-fn is_event_active(world: &World, e: &Event) -> bool {
-    let task = e.data.get("task").and_then(Value::as_str).unwrap_or("");
-    match e.op.as_str() {
-        "plan" => true,
-        "assign" | "takeover" | "accept" => {
-            world.owner.get(task).map(|(_, ev_id)| ev_id.as_str()) == Some(e.id.as_str())
+fn event_metadata(world: &World, e: &Event, entry: &RawEntry) -> (ComponentKind, Vec<String>) {
+    let mut tags = vec![entry.topic.clone(), e.op.clone()];
+    let kind = match e.op.as_str() {
+        "submit" => ComponentKind::Artifact,
+        "checkpoint" => ComponentKind::Checkpoint,
+        "attest" => {
+            for key in ["slot", "result"] {
+                if let Some(value) = e.data.get(key).and_then(Value::as_str) {
+                    tags.push(value.to_string());
+                }
+            }
+            if let Some(v) = world.evidence.voided.get(&e.id) {
+                tags.push(format!("voided_by:{v}"));
+            }
+            ComponentKind::Attestation
         }
-        "offer" => world.offers.get(task).map(|ev| ev.id.as_str()) == Some(e.id.as_str()),
-        "cancel" => false,
-        "checkpoint" | "submit" => world.focus.get(task).map(String::as_str) == Some(e.id.as_str()),
-        "review" => {
-            let artifact = e.data.get("artifact").and_then(Value::as_str).unwrap_or("");
-            let on_focus = world.focus.get(task).map(String::as_str) == Some(artifact);
-            on_focus && !world.removed.contains_key(&e.id) && !world.evidence.obsolete_vote(e)
-        }
-        "withdraw" | "revoke" | "retire" | "reopen" => true,
-        "attest" => !world.evidence.voided.contains_key(&e.id),
         "cite" => {
-            let orig = world.evidence.original(&e.id);
-            !world.evidence.voided.contains_key(&orig)
+            let orig = world.evidence.original_id(&e.id);
+            tags.push(format!("original:{orig}"));
+            if world.evidence.voided.contains_key(orig) {
+                tags.push("voided".into());
+            }
+            ComponentKind::Attestation
         }
-        "adopt" => world
-            .adoptions
-            .values()
-            .find(|l| l.event_id == e.id)
-            .is_some_and(|l| matches!(world.adoption_status(l), AdoptionStatus::Active)),
-        _ => true,
+        "review" => {
+            if let Some(verdict) = e.data.get("verdict").and_then(Value::as_str) {
+                tags.push(verdict.to_string());
+            }
+            if world.removed.contains_key(&e.id) {
+                tags.push("withdrawn".into());
+            }
+            if world.evidence.obsolete_vote(e) {
+                tags.push("obsolete".into());
+            }
+            ComponentKind::Review
+        }
+        "retire" => {
+            if let Some(root) = e.data.get("root").and_then(Value::as_str) {
+                tags.push(root.to_string());
+            }
+            ComponentKind::Retirement
+        }
+        "adopt" => {
+            if let Some(src) = e.data.get("source_task").and_then(Value::as_str) {
+                tags.push(src.to_string());
+            }
+            let status = world
+                .adoptions
+                .values()
+                .find(|l| l.event_id == e.id)
+                .map(|link| world.adoption_status(link))
+                .unwrap_or(AdoptionStatus::Superseded);
+            tags.push(status.as_str().to_string());
+            ComponentKind::Adoption
+        }
+        "assign" | "takeover" | "offer" | "accept" | "cancel" => ComponentKind::Handoff,
+        _ => ComponentKind::Event,
+    };
+    if let Some(root) = world.evidence.source_root(&e.id) {
+        tags.push(format!("root:{root}"));
     }
+    if let Some(id) = world.record_of(e) {
+        if matches!(kind, ComponentKind::Attestation | ComponentKind::Review) {
+            tags.push(format!("record:{id}"));
+        }
+        if world.model.has(&["stale", id]) {
+            tags.push("stale".into());
+        } else if !world.is_fresh_record(&entry.topic, id) {
+            tags.push("superseded".into());
+        }
+    }
+    (kind, tags)
+}
+
+/// Keep one rendered line per event even when its body contains marker-like
+/// lines. The original bytes remain available through the record query.
+fn single_line(text: &str) -> String {
+    text.replace('\r', "\\r")
+        .replace('\n', "\\n")
+        .replace(['\u{85}', '\u{2028}', '\u{2029}'], " ")
+}
+
+fn context_text(world: &World, e: &Event) -> String {
+    let mut text = single_line(&summarize_event(e));
+    if let Some(facts) = e.data.get("facts") {
+        text = single_line(&format!("facts={facts} {text}"));
+    }
+    let Some(id) = world.record_of(e) else {
+        return text;
+    };
+    let task = e.data.get("task").and_then(Value::as_str).unwrap_or("");
+    let usable = world.is_usable_record(id);
+    let mut provenance = String::new();
+    if let Some(root) = world.evidence.source_root(&e.id) {
+        provenance = format!("root={root} ");
+        let count = world.evidence.citation_count(&e.id);
+        if count > 0 {
+            provenance.push_str(&format!("citations={count} "));
+        }
+        if e.op == "cite" {
+            provenance.push_str(&format!("original={} ", world.evidence.original_id(&e.id)));
+        }
+    }
+    // A current draft, dissenting vote or failing test is useful context,
+    // but only the ontology can authorize an artifact as an input.
+    format!(
+        "state={} record_usable={usable} {provenance}{text}",
+        world.state(task)
+    )
 }
 
 fn summarize_event(e: &Event) -> String {

@@ -6,8 +6,10 @@
 
 pub mod tools;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
 
 use axiomem_core::{
     create_store, require, AxiomemError, CommandReceipt, IntegrityReport, Role, TaskPolicy,
@@ -15,9 +17,77 @@ use axiomem_core::{
 };
 use axiomem_ontology::sha256_hex_bytes;
 use axiomem_retrieval::{EmbedderMode, RenderStyle, RetrievalConfig, TeamMemoryIndex};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+pub use axiomem_core::{
+    AuditOptions, FactKind, FactSchema, InitConfig, VerificationReport, VerifyOptions,
+};
 pub use tools::{dispatch_tool_call, tool_definitions};
+
+/// Optional task scope and replay/rendering settings for a single search.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SearchOptions<'a> {
+    /// Include the compact decision for this task and search only its direct context.
+    pub task: Option<&'a str>,
+    pub at: Option<usize>,
+    pub known: Option<usize>,
+    /// Estimated tokens for rendered evidence, excluding the decision and JSON metadata.
+    pub budget: Option<usize>,
+    pub embedder: EmbedderMode,
+    pub render_style: RenderStyle,
+}
+
+/// A JSON scalar in a declared observation. Floating point values are not
+/// accepted. Use a field name with an explicit unit, such as `duration_ms`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FactValue {
+    Integer(i64),
+    Boolean(bool),
+    Text(String),
+}
+
+pub type Measurements = BTreeMap<String, FactValue>;
+pub type Claims = BTreeMap<String, Measurements>;
+
+/// Exact sources the caller inspected. For optional adoptions, merge only
+/// the basis and claims of findings actually consumed by this record.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct RecordSources<'a> {
+    pub inputs: &'a BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adoptions: Option<&'a [&'a str]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub basis: Option<&'a BTreeMap<String, Vec<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claims: Option<&'a Claims>,
+}
+
+impl<'a> RecordSources<'a> {
+    pub fn new(inputs: &'a BTreeMap<String, String>) -> Self {
+        Self {
+            inputs,
+            adoptions: None,
+            basis: None,
+            claims: None,
+        }
+    }
+}
+
+/// A primary observation or an explicit correction by the original actor.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Attestation<'a> {
+    pub task: &'a str,
+    pub artifact: &'a str,
+    pub sha256: &'a str,
+    pub slot: &'a str,
+    pub result: &'a str,
+    pub evidence: &'a str,
+    pub replaces: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facts: Option<&'a Measurements>,
+}
 
 /// Factory handle pointing at a local Axiomem SQLite database file.
 #[derive(Debug, Clone)]
@@ -49,15 +119,33 @@ impl AxiomemClient {
         Ok(())
     }
 
+    /// Initializes an explicit team with optional policies and delegations.
+    pub fn init_configured(&self, config: InitConfig) -> Result<(), AxiomemError> {
+        axiomem_core::create_configured_store(&self.db_path, config)?;
+        Ok(())
+    }
+
     /// Opens an actor-bound [`AgentSession`].
     pub fn session(&self, actor: &str) -> Result<AgentSession, AxiomemError> {
-        let store = TeamStore::open(&self.db_path, actor)?;
-        Ok(AgentSession { store })
+        TeamStore::open(&self.db_path, actor).map(AgentSession::new)
+    }
+
+    /// Restrict this session to reads even when the actor has a write role.
+    pub fn read_only_session(&self, actor: &str) -> Result<AgentSession, AxiomemError> {
+        TeamStore::open_read_only(&self.db_path, actor).map(AgentSession::new)
     }
 
     /// Verifies immutability triggers, ontology fingerprint, and SHA-256 hash chain.
     pub fn verify(&self) -> Result<IntegrityReport, AxiomemError> {
         TeamStore::verify_integrity(&self.db_path)
+    }
+
+    /// Check a trusted prefix, event permissions or the bytes of a record.
+    pub fn verify_with(
+        &self,
+        options: VerifyOptions<'_>,
+    ) -> Result<VerificationReport, AxiomemError> {
+        TeamStore::verify_with(&self.db_path, options)
     }
 
     /// Inspects the causal trace report read-only without requiring an actor identity.
@@ -75,9 +163,28 @@ impl AxiomemClient {
 /// Host-bound memory session for a single human or AI Agent identity.
 pub struct AgentSession {
     store: TeamStore,
+    search_index: RefCell<Option<CachedSearch>>,
+}
+
+// A single derived index belongs to exactly one verified projection. A weak
+// identity prevents reusing it across commits (even with the same head),
+// another time horizon or a change of task. Never cache query results.
+struct CachedSearch {
+    world: Weak<axiomem_core::World>,
+    task: Option<String>,
+    embedder: EmbedderMode,
+    style: RenderStyle,
+    index: TeamMemoryIndex,
 }
 
 impl AgentSession {
+    fn new(store: TeamStore) -> Self {
+        Self {
+            store,
+            search_index: RefCell::new(None),
+        }
+    }
+
     /// Returns the host-bound actor identifier.
     pub fn actor(&self) -> &str {
         self.store.actor()
@@ -154,28 +261,97 @@ impl AgentSession {
         embedder_mode: EmbedderMode,
         render_style: RenderStyle,
     ) -> Result<Value, AxiomemError> {
+        self.search_context(
+            query,
+            SearchOptions {
+                task: None,
+                budget,
+                at,
+                known,
+                embedder: embedder_mode,
+                render_style,
+            },
+        )
+    }
+
+    /// Project once so a concurrent write cannot split the decision and its
+    /// supporting material across two heads. A tiny budget or no matching text
+    /// never suppresses the task's state, blockers or next action.
+    pub fn search_context(
+        &self,
+        query: &str,
+        options: SearchOptions<'_>,
+    ) -> Result<Value, AxiomemError> {
+        let SearchOptions {
+            task,
+            at,
+            known,
+            budget,
+            embedder,
+            render_style,
+        } = options;
+        require(!query.trim().is_empty(), "search query must not be empty")?;
         let effective_budget = budget.unwrap_or(250);
         require(
             (1..=8000).contains(&effective_budget),
             "search budget must be between 1 and 8000 tokens",
         )?;
-        let (head, t, k, world) = self.store.project_world(at, known)?;
-        let config = RetrievalConfig {
-            default_token_budget: effective_budget,
-            render_style,
-            ..RetrievalConfig::default()
-        };
-        let result = TeamMemoryIndex::from_world_with_mode(&world, config, embedder_mode)
-            .search(query, Some(effective_budget));
+        let (head, t, k, world) = self.store.shared_world(at, known)?;
+        let snapshot = Arc::downgrade(&world);
+        let mut slot = self.search_index.borrow_mut();
+        if !slot.as_ref().is_some_and(|cached| {
+            cached.world.ptr_eq(&snapshot)
+                && cached.task.as_deref() == task
+                && cached.embedder == embedder
+                && cached.style == render_style
+        }) {
+            slot.take();
+            let config = RetrievalConfig {
+                render_style,
+                ..RetrievalConfig::default()
+            };
+            let index = match task {
+                Some(task) => TeamMemoryIndex::for_task(&world, task, config, embedder)?,
+                None => TeamMemoryIndex::from_world_with_mode(&world, config, embedder),
+            };
+            *slot = Some(CachedSearch {
+                world: snapshot,
+                task: task.map(str::to_owned),
+                embedder,
+                style: render_style,
+                index,
+            });
+        }
+        let index = &slot.as_ref().expect("index built for this snapshot").index;
+        let mut data = index
+            .search(query, Some(effective_budget))
+            .to_compact_json();
+        if let Some(task) = task {
+            data["resume"] = world.resume_brief(self.actor(), task)?;
+        }
         Ok(json!({
             "actor": self.store.actor(),
             "head": head,
             "at": t,
             "known": k,
-            "embedder": embedder_mode.as_str(),
+            "embedder": embedder.as_str(),
             "render_style": render_style.as_str(),
-            "data": result.to_compact_json(),
+            "data": data,
         }))
+    }
+
+    /// Historical verification, including inactive events and their links.
+    pub fn audit(
+        &self,
+        target: Option<&str>,
+        options: AuditOptions<'_>,
+    ) -> Result<Value, AxiomemError> {
+        self.store.audit(target, options)
+    }
+
+    /// Get a current snapshot or catch up from a verified prefix cursor.
+    pub fn sync(&self, cursor: Option<&str>, limit: usize) -> Result<Value, AxiomemError> {
+        self.store.sync(cursor, limit)
     }
 
     pub fn contract(&self) -> Result<Value, AxiomemError> {
@@ -257,21 +433,37 @@ impl AgentSession {
         content: &str,
         adoptions: Option<&[&str]>,
     ) -> Result<CommandReceipt, AxiomemError> {
-        let mut payload = json!({
-            "task": task,
-            "inputs": inputs,
-            "progress": progress,
-            "next_step": next_step,
-            "content": content,
-        });
-        if let Some(list) = adoptions {
-            if !list.is_empty() {
-                payload
-                    .as_object_mut()
-                    .unwrap()
-                    .insert("adoptions".into(), json!(list));
-            }
-        }
+        self.insert_checkpoint_with_sources(
+            event_id,
+            expected,
+            task,
+            RecordSources {
+                adoptions: adoptions.filter(|list| !list.is_empty()),
+                ..RecordSources::new(inputs)
+            },
+            progress,
+            next_step,
+            content,
+        )
+    }
+
+    /// Create a checkpoint bound to the inspected versions, evidence and claims.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_checkpoint_with_sources(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        sources: RecordSources<'_>,
+        progress: &str,
+        next_step: &str,
+        content: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        let mut payload = json!(sources);
+        payload["task"] = json!(task);
+        payload["progress"] = json!(progress);
+        payload["next_step"] = json!(next_step);
+        payload["content"] = json!(content);
         self.store
             .command(event_id, expected, "checkpoint", payload)
     }
@@ -287,24 +479,49 @@ impl AgentSession {
         content: &str,
         adoptions: Option<&[&str]>,
     ) -> Result<CommandReceipt, AxiomemError> {
-        let mut payload = json!({
-            "task": task,
-            "inputs": inputs,
-            "summary": summary,
-            "content": content,
-        });
-        if let Some(list) = adoptions {
-            if !list.is_empty() {
-                payload
-                    .as_object_mut()
-                    .unwrap()
-                    .insert("adoptions".into(), json!(list));
-            }
-        }
+        self.insert_artifact_with_sources(
+            event_id,
+            expected,
+            task,
+            RecordSources {
+                adoptions: adoptions.filter(|list| !list.is_empty()),
+                ..RecordSources::new(inputs)
+            },
+            summary,
+            content,
+        )
+    }
+
+    /// Submit an artifact bound to the inspected versions, evidence and claims.
+    pub fn insert_artifact_with_sources(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        task: &str,
+        sources: RecordSources<'_>,
+        summary: &str,
+        content: &str,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        let mut payload = json!(sources);
+        payload["task"] = json!(task);
+        payload["summary"] = json!(summary);
+        payload["content"] = json!(content);
         self.store.command(event_id, expected, "submit", payload)
     }
 
-    /// Inserts an initial primary evidence attestation (computing `sha256` from `content` if desired).
+    /// Write primary evidence, optionally with structured facts. To amend
+    /// evidence, set `replaces` to your active observation on that slot.
+    pub fn attest(
+        &mut self,
+        event_id: &str,
+        expected: usize,
+        observation: Attestation<'_>,
+    ) -> Result<CommandReceipt, AxiomemError> {
+        self.store
+            .command(event_id, expected, "attest", json!(observation))
+    }
+
+    /// Insert primary evidence using a digest from [Self::digest_content].
     #[allow(clippy::too_many_arguments)]
     pub fn insert_evidence(
         &mut self,
@@ -317,19 +534,19 @@ impl AgentSession {
         result: &str,
         evidence: &str,
     ) -> Result<CommandReceipt, AxiomemError> {
-        self.store.command(
+        self.attest(
             event_id,
             expected,
-            "attest",
-            json!({
-                "task": task,
-                "artifact": artifact,
-                "sha256": content_sha256,
-                "slot": slot,
-                "result": result,
-                "evidence": evidence,
-                "replaces": Value::Null,
-            }),
+            Attestation {
+                task,
+                artifact,
+                sha256: content_sha256,
+                slot,
+                result,
+                evidence,
+                replaces: None,
+                facts: None,
+            },
         )
     }
 
@@ -500,19 +717,19 @@ impl AgentSession {
         evidence: &str,
         replaces: &str,
     ) -> Result<CommandReceipt, AxiomemError> {
-        self.store.command(
+        self.attest(
             event_id,
             expected,
-            "attest",
-            json!({
-                "task": task,
-                "artifact": artifact,
-                "sha256": content_sha256,
-                "slot": slot,
-                "result": result,
-                "evidence": evidence,
-                "replaces": replaces,
-            }),
+            Attestation {
+                task,
+                artifact,
+                sha256: content_sha256,
+                slot,
+                result,
+                evidence,
+                replaces: Some(replaces),
+                facts: None,
+            },
         )
     }
 
