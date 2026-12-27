@@ -1,0 +1,625 @@
+{
+  "protocol": "axiomem-collaboration/2",
+  "extra_copies": 32,
+  "binary_sha256": "3024e77e8a5f10e8697de38bebf1916ac38abe3b10db4fdc48e71d220ecf989a",
+  "mode": "live_cli",
+  "clients": [
+    "codex",
+    "opencode"
+  ],
+  "harness_self_test": {
+    "injected_errors": 5,
+    "recovered": 4,
+    "scripted_continuation": 1
+  },
+  "arms": [
+    {
+      "arm": "team",
+      "guard_checks": [
+        "wrong_digest",
+        "copy_does_not_count",
+        "provider_cannot_sign",
+        "actor_override",
+        "double_vote_by_alias",
+        "missing_basis",
+        "copy_as_primary",
+        "frozen_writer",
+        "wrong_recipient",
+        "stale_head",
+        "old_owner_after_transfer",
+        "event_collision",
+        "same_principal",
+        "unapproved_new_basis",
+        "current_head_obsolete_basis"
+      ],
+      "state_checks": [
+        "exact_retry",
+        "then_vs_revised",
+        "active_context_excludes_old_count",
+        "final_chain",
+        "final_report",
+        "semantic_replay",
+        "anchored_record"
+      ],
+      "decisions": [
+        {
+          "name": "assay_vote",
+          "head": 7,
+          "actor": "reader",
+          "client": "opencode",
+          "prompt_chars": 3007,
+          "attempts": [
+            {
+              "result": "invalid_json",
+              "ms": 49264.285,
+              "input_chars": 3007
+            },
+            {
+              "result": "correct",
+              "ms": 86225.38,
+              "input_chars": 3136,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "draft",
+          "head": 8,
+          "actor": "alpha",
+          "client": "codex",
+          "prompt_chars": 3061,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7851.043,
+              "input_chars": 3061,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "outgoing",
+          "head": 9,
+          "actor": "alpha",
+          "client": "codex",
+          "prompt_chars": 3362,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7860.832,
+              "input_chars": 3362,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "incoming",
+          "head": 10,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 3368,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 8518.795,
+              "input_chars": 3368,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "first_report",
+          "head": 11,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 3359,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 55371.038,
+              "input_chars": 3359,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "delegated_review",
+          "head": 12,
+          "actor": "echo",
+          "client": "codex",
+          "prompt_chars": 3220,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7013.345,
+              "input_chars": 3220,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": false,
+          "host_continuation": false
+        },
+        {
+          "name": "report_vote",
+          "head": 12,
+          "actor": "lin",
+          "client": "codex",
+          "prompt_chars": 3212,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7714.69,
+              "input_chars": 3212,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "change_alert",
+          "head": 46,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 5728,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 29892.225,
+              "input_chars": 5728,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": false,
+          "host_continuation": false
+        },
+        {
+          "name": "past_check",
+          "head": 46,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 3180,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 16166.446,
+              "input_chars": 3180,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": false,
+          "host_continuation": false
+        },
+        {
+          "name": "assay_recheck",
+          "head": 46,
+          "actor": "reader",
+          "client": "opencode",
+          "prompt_chars": 6152,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 40589.909,
+              "input_chars": 6152,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "recover",
+          "head": 47,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 3396,
+          "attempts": [
+            {
+              "result": "unavailable",
+              "reason": "timeout",
+              "ms": 100010.776
+            }
+          ],
+          "executed": false,
+          "host_continuation": true
+        },
+        {
+          "name": "final_vote",
+          "head": 48,
+          "actor": "lin",
+          "client": "codex",
+          "prompt_chars": 6111,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7066.069,
+              "input_chars": 6111,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        }
+      ],
+      "turns": 12,
+      "events": 49,
+      "first_correct": 10,
+      "first_action_correct": 10,
+      "unavailable": 1,
+      "after_retry_correct": 11,
+      "host_continuations": 1,
+      "participant_writes": 8,
+      "first_prompt_chars": 47156,
+      "final_state": "DONE"
+    },
+    {
+      "arm": "history",
+      "guard_checks": [
+        "wrong_digest",
+        "copy_does_not_count",
+        "provider_cannot_sign",
+        "actor_override",
+        "double_vote_by_alias",
+        "missing_basis",
+        "copy_as_primary",
+        "frozen_writer",
+        "wrong_recipient",
+        "stale_head",
+        "old_owner_after_transfer",
+        "event_collision",
+        "same_principal",
+        "unapproved_new_basis",
+        "current_head_obsolete_basis"
+      ],
+      "state_checks": [
+        "exact_retry",
+        "then_vs_revised",
+        "active_context_excludes_old_count",
+        "final_chain",
+        "final_report",
+        "semantic_replay",
+        "anchored_record"
+      ],
+      "decisions": [
+        {
+          "name": "assay_vote",
+          "head": 7,
+          "actor": "reader",
+          "client": "opencode",
+          "prompt_chars": 3643,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 15057.371,
+              "input_chars": 3643,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "draft",
+          "head": 8,
+          "actor": "alpha",
+          "client": "codex",
+          "prompt_chars": 3809,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7042.477,
+              "input_chars": 3809,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "outgoing",
+          "head": 9,
+          "actor": "alpha",
+          "client": "codex",
+          "prompt_chars": 3969,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 8529.749,
+              "input_chars": 3969,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "incoming",
+          "head": 10,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 4117,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 50373.988,
+              "input_chars": 4117,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "first_report",
+          "head": 11,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 4195,
+          "attempts": [
+            {
+              "result": "invalid_json",
+              "ms": 37151.677,
+              "input_chars": 4195
+            },
+            {
+              "result": "correct",
+              "ms": 74540.941,
+              "input_chars": 4324,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "delegated_review",
+          "head": 12,
+          "actor": "echo",
+          "client": "codex",
+          "prompt_chars": 4369,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 6854.554,
+              "input_chars": 4369,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": false,
+          "host_continuation": false
+        },
+        {
+          "name": "report_vote",
+          "head": 12,
+          "actor": "lin",
+          "client": "codex",
+          "prompt_chars": 4362,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7472.794,
+              "input_chars": 4362,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "change_alert",
+          "head": 46,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 11208,
+          "attempts": [
+            {
+              "result": "unavailable",
+              "reason": "timeout",
+              "ms": 100007.753
+            }
+          ],
+          "executed": false,
+          "host_continuation": false
+        },
+        {
+          "name": "past_check",
+          "head": 46,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 11229,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 6586.94,
+              "input_chars": 11229,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": false,
+          "host_continuation": false
+        },
+        {
+          "name": "assay_recheck",
+          "head": 46,
+          "actor": "reader",
+          "client": "opencode",
+          "prompt_chars": 11204,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 74388.827,
+              "input_chars": 11204,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "recover",
+          "head": 47,
+          "actor": "beta",
+          "client": "opencode",
+          "prompt_chars": 11352,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 28186.849,
+              "input_chars": 11352,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        },
+        {
+          "name": "final_vote",
+          "head": 48,
+          "actor": "lin",
+          "client": "codex",
+          "prompt_chars": 11497,
+          "attempts": [
+            {
+              "result": "correct",
+              "ms": 7435.61,
+              "input_chars": 11497,
+              "fields_correct": [
+                "action",
+                "ref",
+                "basis",
+                "reading"
+              ]
+            }
+          ],
+          "executed": true,
+          "host_continuation": false
+        }
+      ],
+      "turns": 12,
+      "events": 49,
+      "first_correct": 10,
+      "first_action_correct": 10,
+      "unavailable": 1,
+      "after_retry_correct": 11,
+      "host_continuations": 0,
+      "participant_writes": 9,
+      "first_prompt_chars": 84954,
+      "final_state": "DONE"
+    }
+  ]
+}

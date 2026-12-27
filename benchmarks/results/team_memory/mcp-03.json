@@ -1,0 +1,42 @@
+{
+  "protocol": "axiomem-direct-mcp/2",
+  "values": [
+    59,
+    63
+  ],
+  "binary_sha256": "3258e68f98d79137c882492eec46939a5c93539f3cb9f568ff504850ad000df4",
+  "mode": "live_cli",
+  "steps": [
+    {
+      "step": "diagnose",
+      "actor": "beta",
+      "client": "opencode",
+      "seconds": 11.454,
+      "head_before": 11,
+      "head_after": 11,
+      "passed": false,
+      "client_error": null,
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 78
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 669
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 59
+        }
+      ]
+    }
+  ],
+  "complete": false
+}

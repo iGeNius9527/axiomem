@@ -1,0 +1,213 @@
+{
+  "protocol": "axiomem-direct-mcp/3",
+  "values": [
+    59,
+    63
+  ],
+  "binary_sha256": "3258e68f98d79137c882492eec46939a5c93539f3cb9f568ff504850ad000df4",
+  "mode": "live_cli",
+  "steps": [
+    {
+      "step": "diagnose",
+      "actor": "beta",
+      "client": "opencode",
+      "seconds": 7.935,
+      "head_before": 11,
+      "head_after": 11,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true,
+        "exact_fields": true,
+        "fields_correct": [
+          "state",
+          "blocker",
+          "field",
+          "replaced"
+        ],
+        "unchanged": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 114
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 1373
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 155
+        }
+      ]
+    },
+    {
+      "step": "sign",
+      "actor": "reader",
+      "client": "codex",
+      "seconds": 25.446,
+      "head_before": 12,
+      "head_after": 13,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 227
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 928
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 295
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 137
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 68
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "review",
+          "seq": 13,
+          "ok": true,
+          "elapsed_us": 1256
+        }
+      ]
+    },
+    {
+      "step": "correct",
+      "actor": "beta",
+      "client": "opencode",
+      "seconds": 20.997,
+      "head_before": 13,
+      "head_after": 14,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 157
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 325
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 1067
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 184
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "submit",
+          "seq": 14,
+          "ok": true,
+          "elapsed_us": 1400
+        }
+      ]
+    },
+    {
+      "step": "approve",
+      "actor": "reader",
+      "client": "codex",
+      "seconds": 24.494,
+      "head_before": 14,
+      "head_after": 15,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 270
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 1557
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 216
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 245
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 107
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 54
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "review",
+          "seq": 15,
+          "ok": true,
+          "elapsed_us": 1744
+        }
+      ]
+    }
+  ],
+  "complete": true,
+  "verified_events": 15,
+  "old_usable": false,
+  "new_usable": true,
+  "typed_archive_checks": 7
+}

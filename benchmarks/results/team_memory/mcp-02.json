@@ -1,0 +1,188 @@
+{
+  "protocol": "axiomem-direct-mcp/1",
+  "binary_sha256": "729f19297501266520a83a61275ba4fee00e9d134e2b4560baf10b5b3feb3380",
+  "mode": "live_cli",
+  "steps": [
+    {
+      "step": "diagnose",
+      "actor": "beta",
+      "client": "codex",
+      "seconds": 17.527,
+      "head_before": 11,
+      "head_after": 11,
+      "passed": true,
+      "client_error": null,
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 135
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 727
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 574
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 161
+        }
+      ]
+    },
+    {
+      "step": "sign",
+      "actor": "reader",
+      "client": "opencode",
+      "seconds": 17.914,
+      "head_before": 12,
+      "head_after": 13,
+      "passed": true,
+      "client_error": null,
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 220
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 991
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 200
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "review",
+          "seq": 13,
+          "ok": true,
+          "elapsed_us": 1760
+        }
+      ]
+    },
+    {
+      "step": "correct",
+      "actor": "beta",
+      "client": "codex",
+      "seconds": 24.944,
+      "head_before": 13,
+      "head_after": 14,
+      "passed": true,
+      "client_error": null,
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 201
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "ok": true,
+          "elapsed_us": 282
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 1295
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 187
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "submit",
+          "seq": 14,
+          "ok": true,
+          "elapsed_us": 1758
+        }
+      ]
+    },
+    {
+      "step": "approve",
+      "actor": "reader",
+      "client": "opencode",
+      "seconds": 57.993,
+      "head_before": 14,
+      "head_after": 15,
+      "passed": true,
+      "client_error": null,
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "ok": true,
+          "elapsed_us": 146
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "resume",
+          "ok": true,
+          "elapsed_us": 155
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "ok": true,
+          "elapsed_us": 1550
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 94
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": false,
+          "elapsed_us": 108
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": false,
+          "elapsed_us": 30
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "ok": true,
+          "elapsed_us": 318
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "review",
+          "seq": 15,
+          "ok": true,
+          "elapsed_us": 598
+        }
+      ]
+    }
+  ],
+  "complete": true,
+  "verified_events": 15,
+  "old_usable": false,
+  "new_usable": true
+}

@@ -24,7 +24,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run workspace tests (includes 65,536 + 1,940 exhaustive checks)
+      - name: Run workspace tests (includes 65,536 + 1,940 + 3,888 checks)
         run: cargo test --workspace
       - name: Verify benchmark dataset SHA-256 manifest
         run: python3 -B benchmarks/scripts/sync_datasets.py --verify
@@ -32,6 +32,15 @@ jobs:
         run: cargo build --release
       - name: Run benchmark suite & regression gate
         run: ./target/release/axiomem bench --fail-on-regression
+      - name: Check team collaboration, MCP and correction handling offline
+        env:
+          AXIOMEM_BIN: ${{ github.workspace }}/target/release/axiomem
+        run: |
+          python3 -B benchmarks/scripts/agent_collaboration.py --copies 32 --reverse
+          python3 -B benchmarks/scripts/direct_mcp.py
+          python3 -B benchmarks/scripts/check_team_results.py
+          python3 -B benchmarks/scripts/evidence_pressure.py --smoke
+          python3 -B benchmarks/scripts/team_memory_bench.py --checkpoints 32 --samples 6 --cold 2 --workers 3 --rounds 3
 
   python-sdk:
     name: Python SDK (${{ matrix.os }} / Python ${{ matrix.python-version }})
@@ -39,8 +48,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.9", "3.12"]
+        include:
+          # setup-python publishes CPython 3.9 for 24.04, but not 26.04.
+          - { os: ubuntu-24.04, python-version: "3.9" }
+          - { os: ubuntu-latest, python-version: "3.12" }
+          - { os: macos-latest, python-version: "3.9" }
+          - { os: macos-latest, python-version: "3.12" }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

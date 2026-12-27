@@ -1,0 +1,332 @@
+{
+  "protocol": "axiomem-evidence-pressure/1",
+  "budgets": [
+    160,
+    300,
+    450
+  ],
+  "queries": [
+    [
+      "West sample count",
+      "p46",
+      "91/100"
+    ],
+    [
+      "West count verification",
+      "p46",
+      "91/100"
+    ],
+    [
+      "West lab sample verification",
+      "p46",
+      "91/100"
+    ],
+    [
+      "West duplicates",
+      "p46",
+      "91/100"
+    ],
+    [
+      "East count verification",
+      "p35",
+      "96/100"
+    ],
+    [
+      "East samples",
+      "p35",
+      "96/100"
+    ]
+  ],
+  "binary_sha256": "c1b12794f5837af124a2115b05c4ad239713f7381702508e5a7db0a247a39076",
+  "levels": [
+    {
+      "extra_copies": 0,
+      "events": 17,
+      "verified_copy_rows": 1,
+      "results": {
+        "history_recent": {
+          "cases": 18,
+          "primary_with_value": 14,
+          "obsolete_text": 12,
+          "misleading_copy_text": 6,
+          "over_budget": 0
+        },
+        "history_overlap": {
+          "cases": 18,
+          "primary_with_value": 16,
+          "obsolete_text": 11,
+          "misleading_copy_text": 12,
+          "over_budget": 0
+        },
+        "history_primary": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "tfidf": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "dense": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "hybrid": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        }
+      }
+    },
+    {
+      "extra_copies": 8,
+      "events": 25,
+      "verified_copy_rows": 9,
+      "results": {
+        "history_recent": {
+          "cases": 18,
+          "primary_with_value": 0,
+          "obsolete_text": 6,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_overlap": {
+          "cases": 18,
+          "primary_with_value": 7,
+          "obsolete_text": 1,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_primary": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "tfidf": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "dense": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "hybrid": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        }
+      }
+    },
+    {
+      "extra_copies": 32,
+      "events": 49,
+      "verified_copy_rows": 33,
+      "results": {
+        "history_recent": {
+          "cases": 18,
+          "primary_with_value": 0,
+          "obsolete_text": 0,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_overlap": {
+          "cases": 18,
+          "primary_with_value": 6,
+          "obsolete_text": 0,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_primary": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "tfidf": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "dense": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "hybrid": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        }
+      }
+    },
+    {
+      "extra_copies": 128,
+      "events": 145,
+      "verified_copy_rows": 129,
+      "results": {
+        "history_recent": {
+          "cases": 18,
+          "primary_with_value": 0,
+          "obsolete_text": 0,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_overlap": {
+          "cases": 18,
+          "primary_with_value": 6,
+          "obsolete_text": 0,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_primary": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "tfidf": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "dense": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "hybrid": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        }
+      }
+    },
+    {
+      "extra_copies": 512,
+      "events": 529,
+      "verified_copy_rows": 513,
+      "results": {
+        "history_recent": {
+          "cases": 18,
+          "primary_with_value": 0,
+          "obsolete_text": 0,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_overlap": {
+          "cases": 18,
+          "primary_with_value": 6,
+          "obsolete_text": 0,
+          "misleading_copy_text": 18,
+          "over_budget": 0
+        },
+        "history_primary": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "tfidf": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "dense": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        },
+        "hybrid": {
+          "cases": 18,
+          "primary_with_value": 18,
+          "obsolete_text": 0,
+          "misleading_copy_text": 0,
+          "over_budget": 0
+        }
+      }
+    }
+  ],
+  "totals": {
+    "history_recent": {
+      "cases": 90,
+      "primary_with_value": 14,
+      "obsolete_text": 18,
+      "misleading_copy_text": 78,
+      "over_budget": 0
+    },
+    "history_overlap": {
+      "cases": 90,
+      "primary_with_value": 41,
+      "obsolete_text": 12,
+      "misleading_copy_text": 84,
+      "over_budget": 0
+    },
+    "history_primary": {
+      "cases": 90,
+      "primary_with_value": 90,
+      "obsolete_text": 0,
+      "misleading_copy_text": 0,
+      "over_budget": 0
+    },
+    "tfidf": {
+      "cases": 90,
+      "primary_with_value": 90,
+      "obsolete_text": 0,
+      "misleading_copy_text": 0,
+      "over_budget": 0
+    },
+    "dense": {
+      "cases": 90,
+      "primary_with_value": 90,
+      "obsolete_text": 0,
+      "misleading_copy_text": 0,
+      "over_budget": 0
+    },
+    "hybrid": {
+      "cases": 90,
+      "primary_with_value": 90,
+      "obsolete_text": 0,
+      "misleading_copy_text": 0,
+      "over_budget": 0
+    }
+  }
+}
