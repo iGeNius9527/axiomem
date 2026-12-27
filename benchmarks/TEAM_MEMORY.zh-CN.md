@@ -24,8 +24,11 @@
 | [03](results/team_memory/mcp-03.json) | OpenCode / Codex | 59 → 63 | 0/4 | 3/3 | 11.454 | 只读诊断未通过。旧版没有保留字段明细，无法区分格式和内容问题。 |
 | [04](results/team_memory/mcp-04.json) | OpenCode / Codex | 59 → 63 | 4/4 | 21/21 | 78.872 | 要求只输出 JSON，单独评分最后一次工具调用后的回复，四个字段全部通过。 |
 | [05](results/team_memory/mcp-05.json) | Codex / OpenCode | 84 → 73 | 4/4 | 20/20 | 148.663 | 使用带 `usable_as_support` 的构建，再查历史字段，旧读数失去依据，转述中的 99 未成为观测。 |
+| [06](results/team_memory/mcp-06.json) | OpenCode / Codex | 58 → 0 | 4/4 | 19/20 | 114.902 | 零值作为有效测量传到新版报告。第三步提交被拒一次，客户端自行重试成功。脱敏日志不足以判定首次失败原因。 |
 
-共尝试五次，三次从头到尾完成。每次完整流程有三条真实客户端写入。两次未完成均止于只读阶段。01–02、03、04–05 分别使用协议 1、2、3，开发期间配置、提示和计分器有调整。它们不是五个独立同分布的样本。耗时包含客户端启动和服务等待。完整流程的最后一轮与以下离线结果使用相同 SHA-256 的二进制。
+共尝试六次，四次从头到尾完成。每次完整流程有三条真实客户端写入。两次未完成均止于只读阶段。01–02、03、04–05、06 分别使用协议 1、2、3、4。开发期间配置、提示和计分器有调整，不能把四次完成当作稳定成功率。耗时包含客户端启动和服务等待。05 和 06 与以下离线结果使用相同 SHA-256 的二进制。
+
+协议 4 要求第一个调用成功同步。只计第一次写入尝试以前、与本步起点的 `head`、`at`、`known` 全部一致的成功读取。每步只接受来自同一服务进程的有序记录，写入回执还必须为新事件。06 的第一次提交失败后没有新事件，第二次提交得到第 14 号回执。旧记录可以复查读写次序，无法追认未保存的读取时点。
 
 ## 2. 两种上下文的配对对照
 
@@ -112,6 +115,7 @@ python3 -B benchmarks/scripts/evidence_pressure.py
 python3 -B benchmarks/scripts/agent_collaboration.py --copies 32 --reverse
 python3 -B benchmarks/scripts/direct_mcp.py --values 84 73
 python3 -B benchmarks/scripts/check_team_results.py
+python3 -B benchmarks/scripts/test_team_results.py
 ```
 
 `team_memory_bench.py` 和 `verify_task_replay.py` 均支持 `--previous /path/to/old/axiomem`。核分脚本从已归档的逐题得分和调用元数据重算总数，检查补测文件与原文件的绑定。归档没有保留原始模型回答，无法重新评判其原文。固定夹具与真实客户端结果始终分开。
@@ -124,6 +128,7 @@ python3 -B benchmarks/scripts/agent_collaboration.py --live opencode codex --out
 python3 -B benchmarks/scripts/agent_collaboration.py --live codex opencode --copies 32 --reverse --output "$RUN/paired.json"
 python3 -B benchmarks/scripts/direct_mcp.py --live opencode codex --values 59 63 --output "$RUN/direct-a.json"
 python3 -B benchmarks/scripts/direct_mcp.py --live codex opencode --values 84 73 --output "$RUN/direct-b.json"
+python3 -B benchmarks/scripts/direct_mcp.py --live opencode codex --values 58 0 --output "$RUN/direct-c.json"
 ```
 
 若一次配对测试报告超时，可保留源文件和二进制，另用 `--supplement-from "$RUN/paired.json" --output "$RUN/supplement.json"` 配合原角色顺序及副本数进行补测。不要覆盖原记录。早期协议、角色安排和模型服务可能变化，复跑不保证得到相同分数或耗时。

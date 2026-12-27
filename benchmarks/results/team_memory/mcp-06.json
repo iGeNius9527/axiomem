@@ -1,0 +1,261 @@
+{
+  "protocol": "axiomem-direct-mcp/4",
+  "values": [
+    58,
+    0
+  ],
+  "binary_sha256": "c1b12794f5837af124a2115b05c4ad239713f7381702508e5a7db0a247a39076",
+  "mode": "live_cli",
+  "steps": [
+    {
+      "step": "diagnose",
+      "actor": "beta",
+      "client": "opencode",
+      "seconds": 12.854,
+      "head_before": 11,
+      "head_after": 11,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true,
+        "exact_fields": true,
+        "fields_correct": [
+          "state",
+          "blocker",
+          "field",
+          "replaced"
+        ],
+        "unchanged": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "head": 11,
+          "at": 11,
+          "known": 11,
+          "ok": true,
+          "elapsed_us": 289
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "head": 11,
+          "at": 11,
+          "known": 11,
+          "ok": true,
+          "elapsed_us": 1396
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "head": 11,
+          "at": 11,
+          "known": 11,
+          "ok": true,
+          "elapsed_us": 158
+        }
+      ]
+    },
+    {
+      "step": "sign",
+      "actor": "reader",
+      "client": "codex",
+      "seconds": 24.569,
+      "head_before": 12,
+      "head_after": 13,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "head": 12,
+          "at": 12,
+          "known": 12,
+          "ok": true,
+          "elapsed_us": 224
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "head": 12,
+          "at": 12,
+          "known": 12,
+          "ok": true,
+          "elapsed_us": 984
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "head": 12,
+          "at": 12,
+          "known": 12,
+          "ok": true,
+          "elapsed_us": 230
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "review",
+          "seq": 13,
+          "head": 13,
+          "duplicate": false,
+          "ok": true,
+          "elapsed_us": 1538
+        }
+      ]
+    },
+    {
+      "step": "correct",
+      "actor": "beta",
+      "client": "opencode",
+      "seconds": 49.523,
+      "head_before": 13,
+      "head_after": 14,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "head": 13,
+          "at": 13,
+          "known": 13,
+          "ok": true,
+          "elapsed_us": 237
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "head": 13,
+          "at": 13,
+          "known": 13,
+          "ok": true,
+          "elapsed_us": 306
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "head": 13,
+          "at": 13,
+          "known": 13,
+          "ok": true,
+          "elapsed_us": 1079
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "head": 13,
+          "at": 13,
+          "known": 13,
+          "ok": true,
+          "elapsed_us": 334
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "submit",
+          "ok": false,
+          "elapsed_us": 936
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "submit",
+          "seq": 14,
+          "head": 14,
+          "duplicate": false,
+          "ok": true,
+          "elapsed_us": 1591
+        }
+      ]
+    },
+    {
+      "step": "approve",
+      "actor": "reader",
+      "client": "codex",
+      "seconds": 27.956,
+      "head_before": 14,
+      "head_after": 15,
+      "passed": true,
+      "client_error": null,
+      "checks": {
+        "tool_sequence": true
+      },
+      "calls": [
+        {
+          "tool": "axiomem_query",
+          "kind": "sync",
+          "head": 14,
+          "at": 14,
+          "known": 14,
+          "ok": true,
+          "elapsed_us": 188
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "search",
+          "head": 14,
+          "at": 14,
+          "known": 14,
+          "ok": true,
+          "elapsed_us": 1319
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "head": 14,
+          "at": 14,
+          "known": 14,
+          "ok": true,
+          "elapsed_us": 111
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "record",
+          "head": 14,
+          "at": 14,
+          "known": 14,
+          "ok": true,
+          "elapsed_us": 289
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "head": 14,
+          "at": 14,
+          "known": 14,
+          "ok": true,
+          "elapsed_us": 229
+        },
+        {
+          "tool": "axiomem_query",
+          "kind": "audit",
+          "head": 14,
+          "at": 14,
+          "known": 14,
+          "ok": true,
+          "elapsed_us": 107
+        },
+        {
+          "tool": "axiomem_insert",
+          "operation": "review",
+          "seq": 15,
+          "head": 15,
+          "duplicate": false,
+          "ok": true,
+          "elapsed_us": 1531
+        }
+      ]
+    }
+  ],
+  "complete": true,
+  "verified_events": 15,
+  "old_usable": false,
+  "new_usable": true,
+  "typed_archive_checks": 7
+}

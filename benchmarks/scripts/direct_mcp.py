@@ -104,6 +104,29 @@ def scripted(session, name, event):
                                          "approve", "measurements and text agree"))
 
 
+def valid_sequence(calls, name, head):
+    """Count only reads of the current snapshot before the first write attempt."""
+    needed = {"diagnose": {"audit"}, "sign": {"record"}, "correct": {"record", "audit", "search"},
+              "approve": {"record"}}[name]
+    expected = {"sign": "review", "correct": "submit", "approve": "review"}.get(name)
+    if not 1 <= len(calls) <= 10:
+        return False
+    first = calls[0]
+    if (first["tool"] != "axiomem_query" or first.get("kind") != "sync" or not first["ok"]
+            or any(first.get(k) != head for k in ("head", "at", "known"))):
+        return False
+    reads, attempted = set(), False
+    for row in calls:
+        if row["tool"] != "axiomem_query":
+            if (not expected or row["tool"] != "axiomem_insert" or row.get("operation") != expected
+                    or not needed.issubset(reads)):
+                return False
+            attempted = True
+        elif not attempted and row["ok"] and row.get("head") == row.get("at") == row.get("known") == head:
+            reads.add(row["kind"])
+    return attempted == bool(expected) and needed.issubset(reads)
+
+
 def execute(client, folder, step, live, corrected):
     name, actor, event, goal = step
     logs = folder / name
@@ -126,15 +149,14 @@ def execute(client, folder, step, live, corrected):
     duration = round(time.perf_counter() - start, 3)
     # Inspect the actual log and replayed database. Never infer a successful
     # write from a model's text. Keep no raw provider output or private paths.
-    calls = [json.loads(line) for path in sorted(logs.glob("axiomem-*.jsonl"))
+    paths = sorted(logs.glob("axiomem-*.jsonl"))
+    calls = [json.loads(line) for path in paths
              for line in path.read_text(encoding="utf-8").splitlines()]
     after = client.verify(replay=True)
-    reads = [row.get("kind") for row in calls if row["tool"] == "axiomem_query" and row["ok"]]
     writes = [row for row in calls if row["tool"] != "axiomem_query" and row["ok"]]
-    needed = {"diagnose": {"audit"}, "sign": {"record"}, "correct": {"record", "audit", "search"},
-              "approve": {"record"}}[name]
-    ok = bool(reads) and reads[0] == "sync" and needed.issubset(reads) and len(calls) <= 10
-    ok &= all(row["actor"] == actor for row in calls)
+    # Separate server logs cannot be put in causal order by sorting filenames.
+    ok = (len(paths) == 1 and all(row["actor"] == actor for row in calls)
+          and valid_sequence(calls, name, before["event_count"]))
     checks = {"tool_sequence": bool(ok)}
     if not event:
         try:
@@ -148,7 +170,8 @@ def execute(client, folder, step, live, corrected):
         checks["unchanged"] = not writes and before["head_hash"] == after["head_hash"]
         ok &= checks["unchanged"] and diagnosis == expected
     else:
-        ok &= len(writes) == 1 and writes[0].get("id") == event and after["event_count"] == before["event_count"] + 1
+        ok &= (len(writes) == 1 and writes[0].get("id") == event and writes[0].get("duplicate") is False
+               and writes[0].get("seq") == after["event_count"] == before["event_count"] + 1)
         if ok:
             session = client.session("ops")
             target = "assay" if name == "sign" else "brief"
@@ -162,7 +185,8 @@ def execute(client, folder, step, live, corrected):
     return {"step": name, "actor": actor, "client": live or "fixture", "seconds": duration,
             "head_before": before["event_count"], "head_after": after["event_count"],
             "passed": bool(ok and not issue), "client_error": issue, "checks": checks,
-            "calls": [{k: r[k] for k in ("tool", "kind", "operation", "seq", "ok", "elapsed_us") if k in r}
+            "calls": [{k: r[k] for k in ("tool", "kind", "operation", "seq", "head", "at", "known",
+                                           "duplicate", "ok", "elapsed_us") if k in r}
                       for r in calls]}
 
 
@@ -182,7 +206,7 @@ def main():
         binary = Path(shutil.copy2(source, folder / source.name))
         client = AxiomemClient(folder / "exercise.sqlite", binary)
         s, anchor = setup(client, stack, initial, corrected)
-        report = {"protocol": "axiomem-direct-mcp/3", "values": args.values,
+        report = {"protocol": "axiomem-direct-mcp/4", "values": args.values,
                   "binary_sha256": sha256(binary.read_bytes()).hexdigest(),
                   "mode": "live_cli" if args.live else "deterministic_fixture", "steps": [], "complete": False}
         for step in STEPS:
