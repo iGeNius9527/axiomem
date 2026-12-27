@@ -38,12 +38,12 @@ xMemory addresses the structural mismatch by **decoupling before aggregation**: 
 axiomem-ontology -> axiomem-core -> axiomem-retrieval
 ```
 
-`axiomem-core` adds only a read-only projection helper (`TeamStore::project_world(at, known)`) so retrieval respects bi-horizon time (`0 <= at <= known <= head`) without mutating ontology semantics.
+`TeamStore::project_world(at, known)` supplies a read-only snapshot with `0 <= at <= known <= head`. Task search uses this same projection for the decision and evidence.
 
 ```mermaid
 flowchart LR
     A["World / Event Stream"] --> B["Decouple<br/>Segment -> MemoryComponent<br/>(#seq + detail_entry_ids)"]
-    B --> C["Active Ontology Gate<br/>detach_superseded"]
+    B --> C["Apply record, vote and evidence status"]
     C --> D["Fano-Bounded Groups<br/>Attach / Split (<=12) / Merge"]
     D --> E["Stage I: Eq. (4)<br/>Submodular Backbone + Tail Prune"]
     E --> F["Stage II: Eq. (5)<br/>Two-Tier U_lex + U_spec Expansion"]
@@ -62,7 +62,11 @@ pub detail_entry_ids: Vec<String>
 
 Each component retains its `segment_id`, `#seq` Maker's Mark, and any linked raw detail entry IDs (for example, `FactStreamIndex::build` automatically links active raw lines sharing `entry.seq == fact.seq`). Expanded evidence traces directly back to immutable events.
 
-In `TeamMemoryIndex`, supersession status is derived deterministically from Axiomem's ledger state (`world.focus`, `world.removed`, `world.evidence.voided`, `world.evidence.retired`, and `world.evidence.obsolete_vote`). Superseded components are detached via `detach_superseded` — retained for auditability, excluded from active groups and retrieval.
+`TeamMemoryIndex::for_task` restricts the corpus before building segments. It includes the task's own work and constraint, its usable direct inputs and its actively adopted findings with their votes, attestations and citations. It leaves out unrelated plans and source-task ownership history. Team-wide search uses `from_world_with_mode`.
+
+Both raw entries and components use the same eligibility decision. Replaced or stale records leave active search together with their votes and evidence. An active, disputed local submission can still help explain the dispute. Its `record_usable=false` label warns that it cannot serve as a verified input. Research evidence includes the independent source `root` and citations also name the `original` primary. A later retirement affecting the work prefix may contribute a correction pointer without its free-text reason. For audit history, read `record` or `trace`.
+
+For dynamic indexes, `detach_superseded` excludes a component's matching raw entry and exclusively associated details from active retrieval. Shared details remain available to active parents. Expansion skips a cached segment body if it could reintroduce inactive entries.
 
 ### 3.2 Vector Storage & Embedder Modes (v0.2.1)
 `SparseVec` (re-exported with alias `pub type EmbeddingVec = SparseVec;`) carries two backward-compatible L2-normalized channels:
@@ -107,6 +111,8 @@ Online maintenance applies three operations while maintaining top-`knn_k` (`10`)
 
 ### 3.4 Two-Stage Retrieval, Specificity-Aware Expansion & Compact Rendering (Eq. 4–5)
 
+Both stages share one limit for the final `data.rendered_context`, including citations, metadata printed in the chosen style and line breaks. `estimated_tokens` equals the Unicode scalar count divided by four and rounded up. Stage I skips lines that will not fit. An oversized first hit can be shortened to a marked `excerpt` with an ellipsis and a window around matching text when space permits. Stage II spends only the remaining characters. At a very small budget, the text may be empty. A task's `data.resume` and JSON metadata are outside the limit. The CLI flag `--compact` only changes JSON whitespace.
+
 - **Stage I — Submodular Backbone with Tail Pruning (Eq. 4):** builds a candidate pool (`candidate_pool_size: 20`) from matching active groups and components expanded through group kNN neighbors, then greedily selects complementary groups/components (capped at `max_backbone_groups: 6`, `max_backbone_components: 12`) maximizing:
 
 $$\sum_{u \in \Delta(i; R)} \frac{w_{iu}}{Z} + \tilde{s}(q, i)$$
@@ -138,6 +144,11 @@ $$U(q \mid C) = (1 - \beta(q))\,U_{\text{lex}}(q \mid C) + \beta(q)\,U_{\text{sp
   - Full metadata output (`kind`, `id=`, `by=`, `seg=`, `tags=[]`) remains available via `render_context_verbose()` / `--verbose-context` (`RenderStyle::Verbose`).
 
 ### 3.5 Companion Benchmark & Evidence Density Metrics
+
+When indexing a team, repeated `cite` notes remain available by exact active ID or sequence. Ordinary ranking and Stage II skip these retellings. A copy cannot multiply a primary observation's weight or crowd it out during expansion. For historical copies, use `audit`. A question about an approval can still retrieve the review itself. The [citation pressure test](../benchmarks/scripts/evidence_pressure.py) compares three search modes with recent history, keyword overlap and a control that explicitly filters for active primaries in this fixture. It scores the ID and value on the same line, separately from model accuracy.
+
+The [SQLite replay cases](../crates/axiomem-bench/src/track_retrieval/team_context.rs) check hand-written active event sets and expected evidence at 12 snapshots of the workflow, research and release demos. They also test the rendered size across three embedding modes, two styles and three budgets. The separate fixed stream below isolates ranking and expansion.
+
 To evaluate these hypotheses offline without cloud calls, Axiomem includes [correlated_collab_stream.json](../benchmarks/datasets/retrieval/correlated_collab_stream.json) (`correlated-collab-stream-v1`, MIT, 60 events across 6 segments, 7 superseded/retired items, 22 near-duplicate status checkpoints, 17 active entries in `cache_sharding` to force splitting past $n_{\max} = 12$, 12 queries across `multi_hop` / `temporal` / `subtle_constraint` / `conflict_update` with 4 `needs_segment_expansion` cases, and an honest `rolling_summary` compaction baseline).
 
 Beyond single-hit recall, evaluation tracks **evidence density** — `2-hit` and full **`multi-hit`** coverage of each query's `required_evidence_units` — alongside **`forbidden_stale_terms` leaks** (target: `0`).

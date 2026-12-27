@@ -2,6 +2,27 @@
 
 All notable changes to Axiomem (矩刻) are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Explicit format 3 teams with human principals, one-hop agent delegation, principal-level review and provider independence, and pinned primary evidence across transfers and branch merges. Formats 1 and 2 keep their existing rule sets.
+- Optional typed measurements and downstream claims. Disagreement blocks approval. A correction invalidates the old basis and its derived reports. Historical `fact:field=value` queries distinguish original observations from downstream assertions.
+- `sync` with per-observer prefix cursors and derived changes, and `audit` with actor, principal, task, operation, exact event and one-hop relation filters. `verify` accepts a trusted anchor, semantic replay and exact historical file comparison.
+- Persistent Python MCP sessions, read-only access, optional metadata logs and typed Rust and Python write helpers. [Collaboration benchmarks](benchmarks/TEAM_MEMORY.zh-CN.md) cover real client attempts, offline workers, repeated citations and 3,888 independent observation checks.
+- Search for an exact active citation by component ID (`id:fix`) or rendered sequence marker (`[#17]`) within the requested scope and time horizons.
+- Search now returns `data.rendered_context`. Supply `--task` in either CLI search form, `task` in Python or MCP, or `SearchOptions.task` in Rust to read the compact handoff and relevant evidence from a single snapshot. Existing unscoped search remains team-wide.
+- Research citations carry the original attestation and independent source root. Blockers show relevant objections, counterevidence and withdrawals. The Python example follows a correction through resubmission and independent review.
+- Three retrieval metrics exercise the SQLite projection at 12 snapshots with 216 budget checks. The terminal report marks metrics missing from the historical baseline as `+ NEW`.
+- The CPython replay checks the fixture's expected handoff action and owner on a synthetic draft before formal review. It also tests pending CI replay and rejects a worker's attempt to attest a release.
+
+### Fixed
+- Reject ambiguous duplicate JSON keys before applying an action or accepting a roster. A read-only session advertises no write operations or write head.
+- Reuse verified events and one immutable projection on unchanged connections. Invalidate after external commits and local writes. Repeated citations stay accessible by exact ID and no longer dominate the ranking of primary evidence.
+- Search excludes stale focus records, associated reviews and evidence, and outdated correction reasons from active results. A later source retirement can invalidate a historical record without importing future prose. Dynamic detachment also protects raw and segment expansion.
+- Both stages share the rendered evidence budget, including citations and line breaks. Oversized first hits can use a marked excerpt. Decision fields and JSON metadata remain outside the estimate.
+- Both handoff views agree with the write gate when an adoption needs renewal after an evidence change. Stale checkpoint instructions are omitted from the brief. No store migration or ontology change is required.
+- MCP and Python tool dispatchers reject unknown top-level fields, nulls and incompatible types. Omit optional fields to use defaults. Python no longer coerces fractional or boolean values to a valid write head.
+
 ## [0.2.1] - 2026-12-19
 
 ### Added

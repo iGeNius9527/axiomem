@@ -1,6 +1,6 @@
 # Axiomem (矩刻)
 
-> **Local-first, ontology-based accountable memory for multi-agent collaboration.**
+> **Local shared memory for people and agents. Check who did the work, what evidence they used, and whether it still holds.**
 >
 > *Inspired by "物勒工名" (Wu Le Gong Ming — the ancient Qin manufacturing principle of engraving a maker's mark on every component so any failure can be traced back to its exact origin).*
 
@@ -13,7 +13,7 @@
 
 ## Why Axiomem?
 
-Most AI agent memory systems store **chat summaries and vector embeddings**. When one agent goes offline, hits context compaction, or gets swapped for a different model, the successor only inherits *prose impressions* — it cannot rigorously answer:
+Two agents hand off a report. After approval, a lab corrects its measurement. The team needs answers to a few concrete questions.
 
 - **Who currently owns this task**, and is a handoff in flight?
 - **Which exact input version** did the previous artifact consume?
@@ -35,6 +35,8 @@ flowchart TD
     D --> E["World & Evidence Projection<br/>(dual graphs · bi-horizon at/known · scoped adoption)"]
     E --> F["Stratified Datalog Reasoner<br/>(axiomem-work/1 + axiomem-evidence/1 · Proof DAG)"]
     F -->|"resume / board / record"| B
+    F --> H["Select current task inputs and their evidence"]
+    H -->|"search --task · handoff and excerpts from one snapshot"| B
     F -->|"axiomem trace"| G["Human Causal Trace & Maker's Mark Tree"]
 ```
 
@@ -81,7 +83,7 @@ python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-Every run executes in under **1 second** (release build, `973ms`), checks 6 non-compensatory **Hard Safety Gates** (all must be `0`), and diffs all **39 metrics (`39/39 = 1.0000`)** against [benchmarks/baseline.json](benchmarks/baseline.json) to pinpoint exact improvements (`▲`) or regressions (`▼`). See [benchmarks/PUBLIC_COMPARISON.md](benchmarks/PUBLIC_COMPARISON.md) and [v0.2.1 JSON](benchmarks/results/public_comparison_v0.2.1.json) for the `MemoryAgentBench`, correlated-stream `xMemory` (TF-IDF + Hybrid dense), and 4-arm multi-agent handoff comparison.
+The current checkout has 6 hard safety gates (each must be `0`) and **43 metrics**. Four extend the [39 historical metrics](benchmarks/baseline.json). Three check task retrieval and one covers 3,888 team evidence states. See [team benchmarks and raw results](benchmarks/TEAM_MEMORY.zh-CN.md) for direct MCP calls by Codex and OpenCode, concurrent writers, corrections and archive latency. The [published comparison](benchmarks/PUBLIC_COMPARISON.md) covers v0.2.1.
 
 *(These checks validate Axiomem's rules, adapters, storage, and handoff contracts; they do not claim official `AutoOntologyBench` or LLM-prompting leaderboard scores.)*
 
@@ -104,8 +106,12 @@ cargo build --release
 ./target/release/axiomem verify /tmp/axiomem-demo.sqlite
 
 # Notice at=18/known=18: claim SHA-256 is unchanged, yet downstream report MUST RECHECK
-# Add --brief for the compact causal handoff packet (~16x fewer tokens, identical decision)
+# Use --brief for just the decision, changes and causal references
 ./target/release/axiomem query /tmp/axiomem-demo.sqlite next resume report --at 18 --known 18 --brief
+
+# Read the handoff and relevant evidence from the same snapshot
+./target/release/axiomem search /tmp/axiomem-demo.sqlite next "labC corrected swapped columns" \
+  --task report --at 18 --known 18 --budget 250
 
 # Human-friendly causal timeline + Maker's Mark lineage tree (read-only, no actor required)
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
@@ -114,10 +120,14 @@ cargo build --release
 ./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --embedder hybrid --compact
 ```
 
+Read `data.resume` in the second query. The claim `hyp` is unchanged, but `fix` (#17) corrected swapped A/B columns and `audit` (#18) approved the claim again. The report used the earlier figures, so its state is `RECHECK` and the next action is `revalidate`. The corrected values appear in `data.rendered_context` with the #17 citation.
+
+`--task` restricts search to the task, its usable direct inputs and active adopted findings, including their evidence. Omit it to search the team. `--budget` limits rendered evidence only, estimated as the Unicode character count divided by four and rounded up. The decision and JSON metadata are separate. See the [architecture reference](docs/architecture.md) for details.
+
 ### 3. Connect Any Python Agent
 
 ```bash
-PYTHONPATH=sdks/python/src python3 examples/python_agent_handoff.py
+PYTHONPATH=sdks/python/src AXIOMEM_BIN=target/release/axiomem python3 examples/python_agent_handoff.py
 ```
 
 ```python
@@ -126,7 +136,8 @@ from axiomem import AxiomemClient, ToolDispatcher, openai_tools
 client = AxiomemClient("project.sqlite")
 client.init(
     title="My Project",
-    roster={"lead": "lead", "agent_a": "worker", "agent_b": "worker", "reviewer": "reviewer"},
+    roster={"lead": "lead", "mei": "worker", "agent_a": "worker", "agent_b": "worker", "reviewer": "reviewer"},
+    delegations={"agent_a": "lead", "agent_b": "mei"},
 )
 
 # Drop-in tools for OpenAI / DeepSeek / Qwen / LiteLLM (or use anthropic_tools())
@@ -149,13 +160,30 @@ Each MCP process is pinned to **one host-bound actor identity** — free text fr
 }
 ```
 
-The MCP server exposes 4 category-enforced tools: `axiomem_query`, `axiomem_insert`, `axiomem_update`, and `axiomem_amend`.
+The default tools are `axiomem_query`, `axiomem_insert`, `axiomem_update` and `axiomem_amend`. Use one process per actor against the same local store. Add `--read-only` to expose just queries. The optional `--call-log-dir` writes per-process metadata into an existing private directory.
+
+### 5. Check a corrected measurement
+
+Use the binary built from this checkout. The [team configuration](examples/configs/explicit-team.json) binds the agents to people, reserves signing for a separate reviewer and names the measurement fields.
+
+```bash
+DB="$(mktemp -d)/demo.sqlite"
+A=./target/release/axiomem
+PYTHONPATH=sdks/python/src AXIOMEM_BIN="$A" python3 examples/python_agent_handoff.py --db "$DB"
+"$A" query "$DB" editor sync
+"$A" query "$DB" editor audit 'fact:b_after_pct=51'
+"$A" query "$DB" editor audit 'fact:b_after_pct=49'
+"$A" query "$DB" editor audit --principal mei --operation submit
+"$A" verify "$DB" --replay
+```
+
+The old value survives in `evB`, `cp1` and `brief1`. Only the corrected `evB_fix` and `brief2` have current support. Compare `--at 12 --known 12` with `--at 12 --known 14` to see the effect of the correction on the original decision. See the [architecture reference](docs/architecture.md) for the protocol.
 
 ---
 
 ## Scope & Security Boundaries
 
-Axiomem v0.2.1 is intentionally focused as a **local-first, single-team SQLite substrate**:
+A trusted host binds all accounts for a single team. Explicit `delegations` select format 3. Existing stores retain their own rules. The engine checks declared scalar values, evidence and versions. People still need to verify the real measurements and the meaning of the prose.
 
 - **Host-bound identity**: Actor identity is assigned by the trusted host via CLI arguments, SDK session creation, or MCP startup flags — never inside event payloads.
 - **Shared team visibility**: All members of a single SQLite store can read all records inside that file. Do not store secrets, credentials, or cross-tenant confidential data in the same database.

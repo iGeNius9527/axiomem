@@ -4,17 +4,24 @@
 
 If you discover a security or integrity issue in Axiomem, please open a private security advisory on GitHub (`iGeNius9527/axiomem` → **Security** → **Report a vulnerability**) rather than posting exploit details in a public issue.
 
-## Trust Boundaries (v0.1.0)
+## Trust boundaries
 
-Axiomem is a **local-first, single-team** accountable memory store. Understanding what it guarantees — and what it does **not** guarantee — is essential:
+Axiomem is designed for one team on a trusted host. Users of one store can read its entire history. Keep secrets, credentials and records requiring separate visibility in separate systems.
 
-### Guaranteed
-- **Host-bound actor identity**: Callers specify `actor` at process/session construction time (`TeamStore::open`, `axiomem mcp --actor`, CLI positional arg). Event JSON payloads cannot override or spoof `actor`.
-- **Separation of duties**: Configured `lead`, `worker`, and `reviewer` roles enforce allowed operations. Self-review and duplicate votes are rejected; on policy tasks, evidence providers cannot act as designated signers.
-- **Append-only SQLite + SHA-256 hash chain**: Database triggers block `UPDATE` and `DELETE` on `project` and `events`, and every read/write verifies sequential numbering and the chained SHA-256 digest from genesis.
-- **Untrusted text handling**: Stored artifact content and evidence strings are treated strictly as opaque UTF-8 data and never executed.
+### Host responsibilities
 
-### Out of Scope / Not Guaranteed in v0.1.0
-- **Network authentication or multi-tenancy**: There is no built-in TLS, OAuth, or per-member row-level confidentiality. Every member of a store can read all events in that `.sqlite` file.
-- **Host compromise**: Someone with full OS write permissions to the SQLite file and host binaries can drop triggers and rewrite history from genesis unless hashes are anchored externally.
-- **Semantic truth verification**: Axiomem verifies SHA-256 integrity, version binding, role permissions, and root independence declared in policies — it does not verify that natural-language claims match external reality.
+Authenticate the caller before selecting an actor. Bind one account per CLI command, SDK session or MCP process. Keep the database, its WAL, the executable and server launch settings outside any untrusted agent's file and command access. A caller who can choose a different `--actor` or open the file can defeat the role boundary. Project roles and `delegations` are local declarations. They provide no external proof of human identity or source independence.
+
+Use `mcp --read-only` for observers. This narrows both the advertised tool set and SQLite access. Treat stored text and tool output as untrusted data. The memory engine never executes stored instructions. An application exposing other tools must enforce its own permissions and consent rules.
+
+### What gets checked
+
+- The store checks permissions, input versions and the expected head inside a write transaction. The host assigns the actor. Duplicate keys in JSON passed to the CLI or MCP server are rejected. Rust integrations accepting raw JSON can call `axiomem_core::parse_unique_json` before constructing a `Value`.
+- Format 3 checks author, reviewer and provider independence by responsible person. Typed observations can enforce agreement on declared scalars and preserve source IDs through further handoffs. The host still needs to validate units, measurements, independence of actual sources and the text of each report.
+- Triggers reject updates and deletes. Readers verify the configuration, trigger definitions, sequence and chained digests before projecting a new database version. Long-lived readers reuse a verified snapshot until a local write or another SQLite connection's commit invalidates it. `verify` always opens a fresh read-only transaction.
+- A party controlling the host can rewrite the store and compute a fresh chain. Keep trusted `sync` cursors separately. `verify --anchor` checks continuity through that prefix. A later suffix remains outside the saved commitment. `--replay` additionally checks each historical action against its preceding world. Neither operation authenticates the physical source of the data.
+- `--call-log-dir` is optional. Log files contain metadata including actor names, successful event IDs, sequence numbers, operation types, timings and outcomes. They omit raw arguments, query strings, payloads and error text. Use a private directory, opaque IDs and a retention policy. Logs are separate from the ledger. A missing reply or log entry cannot establish that a write failed. Recover using a stable event ID.
+
+### Scope
+
+Use one local database with trusted processes. `sync` pages changes from that database. It does not merge independent replicas, provide network authentication, enforce per-row access, encrypt data or manage remote secrets. Optional live benchmark invocations submit synthetic prompts through locally installed clients and may consume account quota. Their storage and telemetry policies remain the client's responsibility.

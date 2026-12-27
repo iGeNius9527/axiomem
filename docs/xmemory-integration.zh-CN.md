@@ -38,12 +38,12 @@ xMemory 的核心思路是**先解耦、再聚合**：把连续相关的事件�
 axiomem-ontology -> axiomem-core -> axiomem-retrieval
 ```
 
-`axiomem-core` 仅新增只读投影接口 `TeamStore::project_world(at, known)`，确保检索遵守双时间视界（`0 <= at <= known <= head`），不改动任何本体规则语义。
+`TeamStore::project_world(at, known)` 提供只读快照，满足 `0 <= at <= known <= head`。按任务检索时，交接决策和证据使用同一份投影。
 
 ```mermaid
 flowchart LR
     A["World / 事件流"] --> B["解耦<br/>Segment -> MemoryComponent<br/>(#seq + detail_entry_ids)"]
-    B --> C["活跃态本体门控<br/>detach_superseded"]
+    B --> C["核对记录、评审和证据的有效性"]
     C --> D["Fano 有界分组<br/>Attach / Split (<=12) / Merge"]
     D --> E["阶段 I：式 (4)<br/>次模骨干 + 尾部剪枝"]
     E --> F["阶段 II：式 (5)<br/>两级 U_lex + U_spec 展开"]
@@ -62,7 +62,11 @@ pub detail_entry_ids: Vec<String>
 
 每个组件同时保留 `segment_id`、`#seq` 工名标记以及关联的原始明细记录 ID（例如 `FactStreamIndex::build` 会自动把 `entry.seq == fact.seq` 的活跃原始行关联到 `detail_entry_ids`），保证展开后的证据直接追溯至不可变事件。
 
-在 `TeamMemoryIndex` 中，失效状态直接由 Axiomem 账本投影（`world.focus`、`world.removed`、`world.evidence.voided`、`world.evidence.retired` 与 `world.evidence.obsolete_vote`）确定性推导。已替代组件通过 `detach_superseded` 从活跃分组摘除——审计记录完整保留，但绝不进入活跃检索。
+`TeamMemoryIndex::for_task` 在分段前限定范围，包括任务自身的工作和约束、当前可用的直接输入、有效采纳的成果，以及这些记录的评审、证据和引用。无关计划和来源任务的负责人变更记录不进入候选集。全团队检索使用 `from_world_with_mode`。
+
+原始条目和组件使用同一套判断。被替代或因输入变更而过时的记录，连同其评审和证据一起退出当前检索。存在争议的本地提交仍可用于排查，`record_usable=false` 表示它还不能作为已验证输入。研究证据标出独立来源组 `root`，转述还标出最初的报告 `original`。后续退役事件影响历史快照时，检索只提供更正指针，不带入后来的原因正文。可用 `record` 和 `trace` 查阅审计历史。
+
+在动态索引中，调用 `detach_superseded` 后，组件对应的原始条目及其独占明细会退出当前检索。其他有效组件引用的共享明细仍可使用。若缓存段落可能带回失效条目，展开时会跳过整段缓存。
 
 ### 3.2 原生连续稠密向量与嵌入模式（v0.2.1）
 `SparseVec`（同时导出类型别名 `pub type EmbeddingVec = SparseVec;`）提供两个向后兼容的 L2 归一化通道：
@@ -107,6 +111,8 @@ $$f(P) = \text{SparsityScore}(P) + \text{SemScore}(P)$$
 
 ### 3.4 两阶段检索、特异性感知展开与紧凑渲染（式 4–5）
 
+两个阶段共用同一份预算，按最终 `data.rendered_context` 的 Unicode 字符数除以 4 向上取整，计入出处、当前样式打印的元数据与换行。阶段 I 跳过放不下的行。若首条命中太长且空间允许，会保留开头和匹配位置附近的节选，加上省略号及 `excerpt` 标签。阶段 II 只能使用剩余空间。预算极小时文本可为空。交接摘要 `data.resume` 和 JSON 元数据另计。`--compact` 只改变 JSON 的排版。
+
 - **阶段 I — 次模骨干与尾部剪枝（式 4）：** 取查询最匹配的组与组件并经组级 kNN 扩展形成候选池（`candidate_pool_size: 20`），再在 `max_backbone_groups: 6`、`max_backbone_components: 12` 限制内贪心最大化：
 
 $$\sum_{u \in \Delta(i; R)} \frac{w_{iu}}{Z} + \tilde{s}(q, i)$$
@@ -138,6 +144,11 @@ $$U(q \mid C) = (1 - \beta(q))\,U_{\text{lex}}(q \mid C) + \beta(q)\,U_{\text{sp
   - 完整元数据格式（含 `kind`、`id=`、`by=`、`seg=`、`tags=[]`）仍可通过 `render_context_verbose()` / `--verbose-context`（`RenderStyle::Verbose`）获取。
 
 ### 3.5 配套基准数据集与证据密度指标
+
+团队索引把 `cite` 转述保留给精确 ID 或序号查询。普通排序和第二阶段展开均跳过这些转述，因此同一原始出处不会因为反复引用而增加权重或挤掉原始测量。查旧转述使用 `audit`。查询审批意见仍能命中评审本身。[转述压力测试](../benchmarks/scripts/evidence_pressure.py)将三种检索模式与最近历史、关键词重合、按此案例规则手工筛选有效原始证据三种方法对照。必须在同一行找到原始 ID 和正确读数才算命中。这项指标仅衡量证据是否可见。
+
+[SQLite 回放用例](../crates/axiomem-bench/src/track_retrieval/team_context.rs) 为工作流、研究与发布的 12 个任务快照手工列出了有效事件和预期证据，并用三种嵌入模式、两种样式和三档预算检查输出长度。下述固定事件流单独评估排序和展开。
+
 为支持离线复现，Axiomem 提供 [correlated_collab_stream.json](../benchmarks/datasets/retrieval/correlated_collab_stream.json)（`correlated-collab-stream-v1`，MIT 许可）：包含 6 个工作段共 60 条时序事件、7 条已替代/停用记录、22 条近重复状态消息、`cache_sharding` 段内 17 条活跃事件（强制触发 $n_{\max} = 12$ 拆分）、12 个多类型查询（`multi_hop` / `temporal` / `subtle_constraint` / `conflict_update` 各 3 个，其中 4 个需阶段 II `segment_detail` 展开），以及用于对照压缩损失的 `rolling_summary` 摘要。
 
 评估除常规召回外，还统计**证据密度**——每条查询 `required_evidence_units` 的 `2-hit` 与完整 **`multi-hit`** 覆盖率，以及 **`forbidden_stale_terms` 过期词泄漏率**（目标为 `0`）。

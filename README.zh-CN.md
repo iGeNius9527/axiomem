@@ -1,6 +1,6 @@
 # 矩刻 · Axiomem
 
-> **面向多 Agent 协作的本地优先、基于本体论的可追责记忆系统。**
+> **面向多人、多 Agent 协作的本地共享记忆系统。通过本体规则追踪谁做了什么、依据是什么，以及哪些结论仍可使用。**
 >
 > *灵感源自秦代“物勒工名，以考其诚”：每一份产物、每一次操作与每一条证据都刻下不可抹除的责任铭印，出现问题时能够顺着历史脉络一查到底。*
 
@@ -13,7 +13,7 @@
 
 ## 为什么做 Axiomem（矩刻）？
 
-目前大多数 Agent 记忆方案本质上都是**聊天摘要 + 向量检索**。当某个 Agent 下线、发生上下文压缩，或者团队把执行者从模型 A 替换成模型 B 时，接班者拿到的只是一段“印象派文字”，无法严格回答：
+两个 Agent 接力写出一份报告，签字后其中一家实验室发现读数有误。此时团队需要回答几个具体问题。
 
 - **当前到底是谁负责这项任务**，是否有正在进行的交接？
 - **上一份产物实际消费的是哪一版输入**？
@@ -35,6 +35,8 @@ flowchart TD
     D --> E["World 与 Evidence 投影<br/>(双关系图 · 双视界 at/known · 有范围采纳)"]
     E --> F["分层 Datalog 推理器<br/>(axiomem-work/1 + axiomem-evidence/1 · Proof DAG)"]
     F -->|"resume / board / record"| B
+    F --> H["按任务选取当前可用的输入与证据"]
+    H -->|"search --task · 同一快照的交接摘要与证据原文节选"| B
     F -->|"axiomem trace"| G["人类因果 Trace 时间线与物勒工名血缘树"]
 ```
 
@@ -81,7 +83,7 @@ python3 -B benchmarks/scripts/sync_datasets.py --verify
 ./target/release/axiomem bench --fail-on-regression
 ```
 
-每次全量评测（release 构建）耗时**不足 1 秒（`973ms`）**，自动校验 6 项硬安全门禁（全部必须为 `0`），并与 [benchmarks/baseline.json](benchmarks/baseline.json) 逐项对比 **39 个指标（`39/39 = 1.0000`）**，精确标出提升（`▲`）或退步（`▼`）。公开基准、`xMemory` 分层检索（含 TF-IDF 与混合稠密）与 4 臂交接对比见 [benchmarks/PUBLIC_COMPARISON.zh-CN.md](benchmarks/PUBLIC_COMPARISON.zh-CN.md) 与 [v0.2.1 JSON](benchmarks/results/public_comparison_v0.2.1.json)。
+当前源码检查 6 项硬安全门禁（均需为 `0`）和 **43 个指标**。在 [39 项历史基线](benchmarks/baseline.json)上，新增 3 项任务检索指标和 1 项覆盖 3,888 个状态的团队证据指标。另有[多人协作基准及原始结果](benchmarks/TEAM_MEMORY.zh-CN.md)，包括 Codex 与 OpenCode 直接调用 MCP、并发写入、纠错传播和历史核验耗时。v0.2.1 公开对比见[原评测报告](benchmarks/PUBLIC_COMPARISON.zh-CN.md)。
 
 *（上述评测验证 Axiomem 规则、适配器、存储与交接契约，不代表 `AutoOntologyBench` 官方榜单或真实大模型提示词对比成绩。）*
 
@@ -104,8 +106,12 @@ cargo build --release
 ./target/release/axiomem verify /tmp/axiomem-demo.sqlite
 
 # 注意 at=18 / known=18：结论 hyp 正文哈希未变，但下游简报自动进入 RECHECK
-# 加上 --brief 输出精简因果投影（约省 16 倍 token，状态与动作完全一致）
+# 加上 --brief 只取决策、变更和因果指针
 ./target/release/axiomem query /tmp/axiomem-demo.sqlite next resume report --at 18 --known 18 --brief
+
+# 从同一个快照取交接摘要和与报告相关的更正证据
+./target/release/axiomem search /tmp/axiomem-demo.sqlite next "labC corrected swapped columns" \
+  --task report --at 18 --known 18 --budget 250
 
 # 人类只读因果 Trace 查询（无需指定 actor）
 ./target/release/axiomem trace /tmp/axiomem-demo.sqlite
@@ -114,10 +120,14 @@ cargo build --release
 ./target/release/axiomem search /tmp/axiomem-demo.sqlite next "evidence amendment report" --budget 250 --embedder hybrid --compact
 ```
 
+查看第二条查询的 `data.resume`。上游 `hyp` 的正文没变，但 `fix`（#17）更正了 A/B 两列，`audit`（#18）重新签字。下游报告仍引用旧数据，因此状态为 `RECHECK`，下一步为 `revalidate`。`data.rendered_context` 中可直接看到 #17 的更正内容。
+
+`--task` 将搜索限制在任务本身、当前可用的直接输入和有效采纳的成果及其证据。省略它可搜索整个团队。`--budget` 只限制证据文本，以 Unicode 字符数除以 4 向上取整估算，不包含交接摘要和 JSON 元数据。[使用指南](docs/guide.zh-CN.md) 介绍了如何核对来源和提交新版本。
+
 ### 3. 通过 Python SDK 接入任意 Agent
 
 ```bash
-PYTHONPATH=sdks/python/src python3 examples/python_agent_handoff.py
+PYTHONPATH=sdks/python/src AXIOMEM_BIN=target/release/axiomem python3 examples/python_agent_handoff.py
 ```
 
 ```python
@@ -126,7 +136,8 @@ from axiomem import AxiomemClient, ToolDispatcher, openai_tools
 client = AxiomemClient("project.sqlite")
 client.init(
     title="多 Agent 协作项目",
-    roster={"lead": "lead", "agent_a": "worker", "agent_b": "worker", "reviewer": "reviewer"},
+    roster={"lead": "lead", "mei": "worker", "agent_a": "worker", "agent_b": "worker", "reviewer": "reviewer"},
+    delegations={"agent_a": "lead", "agent_b": "mei"},
 )
 
 # 直接提供 OpenAI / DeepSeek / Qwen / LiteLLM 兼容工具定义（也提供 anthropic_tools()）
@@ -149,13 +160,30 @@ dispatcher = ToolDispatcher(client.session("agent_a"))
 }
 ```
 
-内置 MCP 暴露 4 个按类别强校验的工具：`axiomem_query`、`axiomem_insert`、`axiomem_update`、`axiomem_amend`。
+默认暴露 `axiomem_query`、`axiomem_insert`、`axiomem_update`、`axiomem_amend`。每个参与者使用单独的进程，指向同一个本机数据库。加 `--read-only` 后只提供查询。可用 `--call-log-dir` 指向已有私有目录，记录工具名、身份、耗时、结果和成功回执元数据。
+
+### 5. 核验一个被更正的数字
+
+使用当前源码编译的二进制。下面的示例预置了[委托关系、审核角色和测量字段](examples/configs/explicit-team.json)，仅写入新建的示例库。
+
+```bash
+DB="$(mktemp -d)/demo.sqlite"
+A=./target/release/axiomem
+PYTHONPATH=sdks/python/src AXIOMEM_BIN="$A" python3 examples/python_agent_handoff.py --db "$DB"
+"$A" query "$DB" editor sync
+"$A" query "$DB" editor audit 'fact:b_after_pct=51'
+"$A" query "$DB" editor audit 'fact:b_after_pct=49'
+"$A" query "$DB" editor audit --principal mei --operation submit
+"$A" verify "$DB" --replay
+```
+
+旧值可以追到 `evB`、`cp1`、`brief1`。更正后的 `evB_fix` 和 `brief2` 仍有依据。回看 `--at 12 --known 12` 可复原当时的判断，换成 `--at 12 --known 14` 则能检查后来的更正对当时的影响。参见[团队操作指南](docs/guide.zh-CN.md)与[协作评测](benchmarks/TEAM_MEMORY.zh-CN.md)。
 
 ---
 
 ## 安全边界与当前非目标
 
-Axiomem v0.2.1 专注做好**本地优先、单团队共享的 SQLite 协作记忆内核**：
+当前源码面向同一台可信主机上的一个团队。`delegations` 启用格式 3，旧库保留原有规则。系统校验结构化读数、版本和证据关系。原始测量的真实性和报告正文的含义仍需独立复核。
 
 - **宿主绑定身份**：`actor` 只能由可信宿主在 CLI、SDK 或 MCP 启动参数中绑定，载荷中不允许覆盖身份。
 - **单库团队可读**：同一个 `.sqlite` 文件内的所有成员均可读取共享事实；请勿写入密钥、隐私凭据或跨租户隔离数据。
