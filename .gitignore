@@ -9,6 +9,7 @@
 *.sqlite3-*
 *.db
 *.db-*
+*.axiomem.html
 
 # Python caches & packaging
 __pycache__/

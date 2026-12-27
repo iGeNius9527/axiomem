@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__SCRIPT_HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>团队记忆核验 · 矩刻 Axiomem</title>
+<style>
+:root {
+  --paper:#f6f8f7; --ink:#162e30; --sub:#536a6b; --line:#dce5e3; --jade:#006857;
+  --mint:#e1f4ed; --orange:#994619; --cream:#fff0df; --rust:#a44134; --rose:#fff0ed;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+}
+* { box-sizing:border-box }
+body { margin:0; color:var(--ink); background:var(--paper); font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; overflow-wrap:anywhere }
+button,input,select { font:inherit; color:inherit }
+button,select,summary { cursor:pointer }
+button { border:0; background:none; padding:0; text-align:inherit }
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,[tabindex="-1"]:focus-visible { outline:3px solid #50978c; outline-offset:2px }
+h1,h2,h3,p,dl,dd { margin:0 }
+h1 { font-size:clamp(24px,3vw,32px); line-height:1.35; letter-spacing:-.03em }
+h2 { font-size:18px }
+h3 { font-size:14px; margin-bottom:9px }
+code,.mono { font-family:var(--mono); font-variant-numeric:tabular-nums }
+svg { display:block; flex:none }
+.wrap { width:min(1240px,93%); margin:auto }
+.row,.bar,.brand,.tabset,.task,.pair,.filters,.title,.trail,.link { display:flex; align-items:center; gap:10px }
+.bar,.pair { justify-content:space-between; flex-wrap:wrap }
+.muted,small,.label { color:var(--sub) }
+small,.label,.badge,.quiet { font-size:12px }
+header { background:white; border-bottom:1px solid var(--line) }
+header .bar { min-height:64px; padding-block:10px }
+.brand { font-size:19px; letter-spacing:-.04em; font-weight:720 }
+.brand span { color:var(--sub); font-size:14px; letter-spacing:.13em }
+#project { max-width:47vw; border-left:1px solid var(--line); padding-left:18px; margin-left:8px }
+.check { color:var(--jade); font-weight:600; font-size:13px; gap:6px }
+#intro { padding:30px 0 20px }
+#horizon { margin-top:6px; color:var(--sub) }
+.tabset { flex-wrap:wrap; background:#e6edeb; gap:3px; padding:4px; border-radius:10px }
+.tabset button { padding:8px 14px; color:#365557; border-radius:7px; font-weight:550; flex:1 0 auto; text-align:center }
+.tabset button[aria-pressed="true"] { color:white; background:var(--jade); box-shadow:0 2px 3px #123a3920 }
+.tabset button:hover:not([aria-pressed="true"]) { background:#fff9 }
+#tasks { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr)); max-height:232px; overflow:auto; margin-bottom:20px }
+#tasks:empty { display:none }
+.task,.panel,details { background:white; border:1px solid var(--line); border-radius:14px }
+.task { width:100%; padding:16px 20px; flex-direction:column; align-items:stretch; gap:6px }
+.task:hover,.task[aria-pressed="true"] { box-shadow:inset 0 0 0 1px var(--jade); border-color:var(--jade) }
+.task .meta,.summary { font-size:13px; color:var(--sub) }
+.task strong { font-size:15px }
+.badge { display:inline-flex; align-items:center; line-height:1.5; flex:none; padding:3px 9px; font-weight:550; background:#eef1f2; color:#496165; border-radius:5px; white-space:nowrap }
+.good { color:var(--jade); background:var(--mint) }
+.warn { color:var(--orange); background:var(--cream) }
+.bad { color:var(--rust); background:var(--rose) }
+.grid { display:grid; grid-template-columns:minmax(345px, .87fr) minmax(0,1.35fr); gap:20px; align-items:start }
+.panel { overflow:hidden; min-width:0 }
+#feed-head { padding:19px 19px 14px; border-bottom:1px solid var(--line) }
+.quiet,.link { color:var(--jade); font-weight:560 }
+.quiet:hover,.link:hover { text-decoration:underline }
+.search { margin:13px 0 10px; display:flex; align-items:center; border:1px solid #c6d4d1; border-radius:8px; padding:0 11px; gap:8px; color:var(--sub) }
+.search:focus-within { border-color:var(--jade); box-shadow:0 0 0 2px #14665519 }
+.search input { width:100%; min-width:0; border:0; background:none; outline:none; padding:9px 0; color:var(--ink); font-size:14px }
+.filters { gap:7px }
+select { background:white; border:1px solid var(--line); border-radius:7px; min-width:0; flex:1 1 0; font-size:13px; padding:7px 5px }
+#count { font-size:12px; font-weight:500; color:var(--sub); margin-left:6px }
+#stream { max-height:660px; overflow:auto; scrollbar-color:#bdceca transparent }
+.entry { width:100%; display:grid; grid-template-columns:38px 1fr auto; gap:10px; align-items:start; padding:14px 17px; border-bottom:1px solid #e8eeec }
+.entry:last-child { border-bottom:0 }
+.entry:hover { background:#f5f9f8 }
+.entry[aria-current="true"] { background:#eaf6f2; box-shadow:inset 4px 0 var(--jade) }
+.entry:focus-visible { outline-offset:-3px }
+.entry strong { font-size:14px; margin-right:8px }
+.entry .mono { font-size:13px }
+.entry small { display:block; margin-top:4px }
+.seq { color:var(--sub); font:13px/1.7 var(--mono) }
+#detail { padding:24px; scroll-margin-top:12px }
+#detail h2 { font-size:23px; letter-spacing:-.02em }
+.title,.trail { flex-wrap:wrap }
+.title { gap:9px }
+.title .mono { color:var(--jade); font-size:16px }
+#author { margin:8px 0 16px; color:var(--sub); font-size:13px }
+.section { margin-top:19px; border-top:1px solid var(--line); padding-top:16px }
+.quote { background:#f4f7f6; padding:12px 14px; border-radius:7px; color:#334d4c; white-space:pre-wrap; margin-bottom:15px }
+.facts { width:100%; border-collapse:collapse; table-layout:fixed; text-align:left; font-size:13px }
+.facts th,.facts td { padding:9px; border-bottom:1px solid var(--line); vertical-align:middle }
+.facts th { font-size:12px; font-weight:500; color:var(--sub); background:var(--paper) }
+.facts th:last-child { width:100px }
+.facts td:first-child small { display:block; margin-top:4px }
+.value { font:600 16px/1.3 var(--mono); color:var(--ink); white-space:pre-wrap }
+.changed { font-size:21px; color:var(--jade) }
+.old { color:var(--rust); text-decoration:line-through; font-size:16px }
+.arrow { color:var(--sub); margin:0 9px }
+.trail { font-size:13px; margin-top:8px }
+.link { font:600 13px/1.5 var(--mono); display:inline; border-radius:5px; padding:3px 7px; color:var(--jade); background:#edf6f3 }
+.factlink { text-align:left; font:13px/1.45 var(--mono); color:var(--jade); border-bottom:1px dashed #70938b }
+.notice { margin-top:15px; padding:10px 14px; border-radius:8px; font-size:13px }
+details { padding:12px 16px; margin-top:16px; border-radius:9px }
+summary { font-weight:570; font-size:13px }
+details p,details dl { margin-top:10px; font-size:13px }
+dt { font-size:12px; color:var(--sub); margin:9px 0 2px }
+dd { font:12px/1.6 var(--mono) }
+input[type=file] { max-width:100%; font-size:13px; margin:9px 0 }
+input::file-selector-button { background:var(--jade); color:white; padding:7px 12px; border:0; border-radius:6px; cursor:pointer }
+.empty { text-align:center; color:var(--sub); padding:40px 20px }
+.page { display:block; text-align:center; color:var(--jade); width:100%; padding:12px; background:#f5faf8 }
+footer { padding:20px 0 32px; font-size:12px; color:var(--sub) }
+noscript { display:block; padding:30px }
+@media(max-width:840px) {
+  #intro { padding:20px 0 15px }
+  #intro .tabset { width:100%; margin-top:6px }
+  .grid { grid-template-columns:1fr; gap:14px }
+  #stream { max-height:310px }
+  .entry { padding-block:11px }
+  #tasks { max-height:202px; gap:9px; margin-bottom:13px }
+  .task { padding:12px 14px }
+  #detail { padding:18px }
+  #project { max-width:35vw }
+}
+@media(max-width:560px) {
+  header .bar { row-gap:5px; min-height:58px }
+  header .row:first-child { display:contents }
+  .brand { font-size:17px }
+  #project { order:3; max-width:none; width:100%; margin:0; padding:0; border:0; font-size:13px }
+  #intro { padding:17px 0 13px }
+  #horizon,.tabset button { font-size:12px }
+  .tabset button { padding:8px 4px }
+  .entry { padding-inline:12px; grid-template-columns:32px 1fr auto; gap:7px }
+  #stream { max-height:241px }
+  #feed-head { padding:14px }
+  #detail { padding:16px 14px }
+  #detail h2 { font-size:20px }
+  .facts td,.facts th { padding:8px 5px }
+  .facts th:last-child { width:82px }
+  .value,.changed { font-size:16px }
+  .arrow { margin:0 4px }
+  .badge { padding:3px 6px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <div class="row">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#006857"/>
+          <path d="M7 23 16 6l9 17h-6l-3-6-3 6H7Z" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
+          <path d="m10 17 6-3 6 3" stroke="#88e5c3" stroke-width="2.3" fill="none"/>
+        </svg>
+        Axiomem <span>矩刻</span>
+      </div>
+      <strong id="project"></strong>
+    </div>
+    <div class="row check">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M12 2 3.5 5v6c0 5 3.5 8.5 8.5 11 5-2.5 8.5-6 8.5-11V5L12 2Z"/><path d="m8 12 2.5 2.5L16 9"/>
+      </svg>
+      <span id="proof"></span>
+    </div>
+  </div>
+</header>
+<noscript>请用支持 JavaScript 的浏览器打开本地报告。也可以在终端通过 axiomem query 查询历史。</noscript>
+<main class="wrap">
+  <section class="bar" id="intro" aria-label="历史视角">
+    <div><h1>团队记忆核验</h1><p id="horizon"></p></div>
+    <div id="views" class="tabset" role="group" aria-label="切换历史视角"></div>
+  </section>
+  <section id="tasks" aria-label="按任务筛选"></section>
+  <div class="grid">
+    <section class="panel" aria-label="事件检索">
+      <div id="feed-head">
+        <div class="pair">
+          <h2>事件记录 <span id="count" aria-live="polite"></span></h2>
+          <button id="reset" class="quiet">清除筛选</button>
+        </div>
+        <label class="search">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/>
+          </svg>
+          <input type="search" id="query" aria-label="查找历史" placeholder="搜索摘要、ID、[#序号] 或 fact:字段=值" autocomplete="off">
+        </label>
+        <div class="filters">
+          <select id="task" aria-label="筛选任务"></select>
+          <select id="person" aria-label="筛选参与者"></select>
+          <select id="status" aria-label="筛选事件状态"></select>
+        </div>
+      </div>
+      <div id="stream"></div>
+    </section>
+    <article class="panel" id="detail" aria-label="事件详情" tabindex="-1"></article>
+  </div>
+  <details id="receipt"><summary>核验依据与使用边界</summary><div id="roots"></div></details>
+  <footer class="pair"><span>仅供团队内部核验 · 离线只读快照，含历史摘要和结构化数据</span><span id="by"></span></footer>
+</main>
+<script id="data" type="application/json">__REPORT_JSON__</script>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const report = JSON.parse(el('data').textContent)
+const action = { plan:'建立计划',assign:'分配任务',takeover:'接管任务',checkpoint:'保存进度',offer:'发起交接',
+  accept:'接受交接',cancel:'取消交接',submit:'提交成果',review:'评审',withdraw:'撤回评审',reopen:'重启任务',
+  adopt:'采纳发现',attest:'记录证据',cite:'引用证据',retire:'停用来源',revoke:'撤销证据' }
+const statusName = { active:'活跃',superseded:'已替代',closed:'已结束',stale:'已过时',withdrawn:'已撤回',
+  obsolete:'评审失效',voided:'已撤销',orphaned:'原证据失效',needs_review:'待复核',stale_basis:'依据过时' }
+const taskName = { DONE:'已完成',RECHECK:'待复核',BLOCKED:'被阻塞',READY:'可开始',UNASSIGNED:'待分配',
+  OFFERED:'交接中',CONFLICT:'证据冲突',EVIDENCE:'待补证',REWORK:'需修订',REVIEW:'待评审',RUNNING:'进行中' }
+const relations = { supersedes:'替代',uses:'使用',consumes_adoption:'使用采纳项',relies_on:'依据',adopts:'采纳',
+  offers:'交接',accepts:'接受',cancels:'取消',reviews:'评审',withdraws:'撤回',attests:'为其提供证据',
+  replaces:'更正',cites:'引用',revokes:'撤销',retires:'停用',reopens:'重新打开' }
+const results = { approve:'通过',reject:'驳回',support:'支持',pass:'通过',refute:'反驳',fail:'失败' }
+const make = (tag, text, css) => {
+  const node = document.createElement(tag)
+  if (text != null) node.textContent = text
+  if (css) node.className = css
+  return node
+}
+function group(css, ...nodes) {
+  const node = make('div',null,css)
+  node.append(...nodes)
+  return node
+}
+function button(label,css,onClick) {
+  const b = make('button',label,css)
+  b.type = 'button'
+  b.addEventListener('click',onClick)
+  return b
+}
+const badge = (label,tone='') => make('span',label,'badge '+tone)
+const statusBadge = e => badge(statusName[e.status] || e.status,
+  e.status === 'active' ? 'good' : ['superseded','closed'].includes(e.status) ? '' : 'bad')
+const nameOf = e => e.replaces ? '更正证据' : action[e.operation] || e.operation
+const personOf = e => e.identity?.kind === 'agent' ? 'Agent' : e.identity?.kind === 'human' ? '成员' : '账号'
+const stamp = e => '#' + e.seq
+const fields = ['task','person','status']
+const pageSize = 60
+let view, byId, selected, found
+el('project').textContent = report.project
+document.title = report.project + ' · 团队记忆核验'
+el('proof').textContent = '导出时已验链' + (report.replayed ? ' · 已回放' : '')
+el('by').textContent = '导出账号 ' + report.actor + '  /  格式 v' + report.format
+
+function options(id,title,pairs) {
+  const select = el(id)
+  const value = select.value
+  select.replaceChildren(new Option(title,''))
+  for (const [key,label] of pairs) select.add(new Option(label,key))
+  if (pairs.some(p => p[0] === value)) select.value = value
+}
+
+function showView(index) {
+  view = report.views[index]
+  byId = new Map(view.events.map(e => [e.id,e]))
+  const revised = view.at < view.known
+  const names = report.views.length === 3 ? ['完整视图','更正前','事后复核'] :
+    report.views.length === 2 ? ['事后复核','当时所见'] : ['导出视图']
+  el('views').replaceChildren(...report.views.map((v,i) => {
+    const b = button(names[i]+' #'+v.at,'',() => showView(i))
+    b.setAttribute('aria-pressed',String(i === index))
+    return b
+  }))
+  el('horizon').textContent = '工作截至 #'+view.at+' · 已知截至 #'+view.known+' · '+
+    (revised ? '仅纳入后续失效信息' : '按当时掌握的信息判断')
+  options('task','全部任务',view.tasks.map(t => [t.id,t.id]))
+  const authors = [...new Set(view.events.map(e => e.author))].sort()
+  const people = [...new Set(view.events.map(e => e.identity?.principal).filter(Boolean))].sort()
+  const persons = authors.map(a => [a,a])
+  if (people.length) persons.unshift([':human','成员'],[':agent','Agent'])
+  for (const p of people) persons.push([':'+p+':','责任人 · '+p])
+  options('person','全部参与者',persons)
+  const states = [...new Set(view.events.map(e => e.status))]
+  options('status','全部状态',states.map(s => [s,statusName[s] || s]))
+  const roots = el('roots')
+  roots.replaceChildren(make('p','导出时核对了日志哈希链和各视角的前缀。'+
+    (report.anchored ? '已比对指定的外部游标。' : '未提供单独保存的信任游标。')+
+    (report.replayed ? '已逐条回放写入规则。' : '未逐条回放写入权限。')))
+  roots.append(make('p','本页只展示导出时的判断。活跃事件可能是草稿、反对意见或未通过的测试。结构化依据不能保证文字陈述符合现实。文件本身未签名，重要决定请在原数据库上重新核验。'))
+  const dl = make('dl')
+  for (const key of ['at','known']) dl.append(make('dt',key+' · 序号与哈希'),make('dd',view[key]+':'+view[key+'_hash']))
+  roots.append(dl)
+  if (!byId.has(selected)) {
+    const latest = [...view.events].reverse()
+    const previous = report.views[0].events.find(e => e.seq === view.at+1)
+    selected = (byId.get(previous?.replaces) || latest.find(e => e.category==='AMEND') || latest[0])?.id
+  }
+  refresh()
+}
+
+function drawTasks() {
+  el('tasks').replaceChildren(...view.tasks.map(t => {
+    const b = button(null,'task',() => {
+      el('task').value = el('task').value === t.id ? '' : t.id
+      refresh()
+    })
+    b.setAttribute('aria-pressed',String(el('task').value === t.id))
+    const color = t.state==='DONE' ? 'good' : ['BLOCKED','CONFLICT','REWORK'].includes(t.state) ? 'bad' : 'warn'
+    b.append(group('pair',make('strong',t.id+' · '+t.goal),badge(taskName[t.state] || t.state,color)))
+    b.append(make('span','负责 '+(t.owner || '待分配')+'   ·   成果 '+(t.record || '—')+
+      (t.blocked_by.length ? '   ·   阻塞源 '+t.blocked_by.join('、') : t.requires.length ? '   ·   依赖 '+t.requires.join('、') : ''),'meta'))
+    return b
+  }))
+}
+
+// Parse typed literals without rounding a signed 64-bit value through Number.
+function literal(raw) {
+  if (/^-?(0|[1-9]\d*)$/.test(raw)) return raw === '-0' ? '0' : raw
+  try {
+    const value = JSON.parse(raw)
+    if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value)
+  } catch {}
+  return null
+}
+
+function matchText(text) {
+  if (text.startsWith('id:')) return e => e.id === text.slice(3)
+  if (/^\[#\d+\]$/.test(text)) return e => '['+stamp(e)+']' === text
+  if (text.startsWith('fact:')) {
+    const [field,...rest] = text.slice(5).split('=')
+    const expected = rest.length ? literal(rest.join('=').trim()) : undefined
+    return e => e.values.some(v => v.field === field && (expected === undefined || v.json === expected))
+  }
+  const needle = text.toLowerCase()
+  return e => !needle || [e.id,stamp(e),e.author,e.identity?.principal,e.operation,nameOf(e),e.summary,e.slot,
+    e.root,e.record?.id,e.event_hash,e.record?.sha256,...e.tasks,...e.values.map(v => v.field+'='+v.json)]
+    .join(' ').toLowerCase().includes(needle)
+}
+
+function refresh() {
+  const [task,person,status] = fields.map(id => el(id).value)
+  const matches = matchText(el('query').value.trim())
+  found = view.events.filter(e => (!task || e.tasks.includes(task)) && (!status || e.status === status) &&
+    (!person || e.author === person || (e.identity && (':'+e.identity.kind === person ||
+      ':'+e.identity.principal+':' === person))) && matches(e)).reverse()
+  if (!found.some(e => e.id === selected)) selected = found[0]?.id
+  el('count').textContent = found.length+' / '+view.events.length
+  drawTasks()
+  const stream = el('stream')
+  if (!found.length) stream.replaceChildren(make('p',view.events.length ? '没有匹配的事件。可清除筛选后重试。' : '这个时点还没有事件。','empty'))
+  else {
+    const position = found.findIndex(e => e.id === selected)
+    page(Math.floor(position/pageSize) * pageSize)
+    const active = stream.querySelector('[aria-current="true"]')
+    if (active && active.offsetTop - stream.offsetTop + active.offsetHeight > stream.clientHeight)
+      stream.scrollTop = active.offsetTop - stream.offsetTop - stream.clientHeight / 3
+  }
+  inspect()
+}
+
+function page(start) {
+  const stream = el('stream')
+  stream.replaceChildren()
+  stream.scrollTop = 0
+  const end = Math.min(start+pageSize,found.length)
+  function turn(position) {
+    selected = found[position].id
+    page(position)
+    inspect()
+    stream.querySelector('[aria-current="true"]').focus({preventScroll:true})
+  }
+  if (start > 0) stream.append(button('较新的记录 · 还有 '+start+' 条','page',() => turn(start-pageSize)))
+  for (const e of found.slice(start,end)) {
+    const b = button(null,'entry',() => {
+      selected = e.id
+      stream.querySelector('[aria-current="true"]')?.setAttribute('aria-current','false')
+      b.setAttribute('aria-current','true')
+      inspect()
+      if (matchMedia('(max-width:840px)').matches) el('detail').focus()
+    })
+    const main = make('span')
+    main.append(make('strong',nameOf(e)),make('span',e.id,'mono'),
+      make('small',personOf(e)+' '+e.author+' · '+(e.tasks.join('、') || '项目')))
+    b.append(make('span',stamp(e),'seq'),main,statusBadge(e))
+    b.setAttribute('aria-current',String(e.id === selected))
+    stream.append(b)
+  }
+  if (end < found.length) stream.append(button('更早的记录 · 还有 '+(found.length-end)+' 条','page',() => turn(end)))
+}
+
+function clearFilters() {
+  for (const id of [...fields,'query']) el(id).value = ''
+}
+
+function jump(id) {
+  clearFilters()
+  selected = id
+  refresh()
+  el('detail').focus()
+}
+
+function ref(id) {
+  if (!byId.has(id)) return make('code',id+'（本视角之外）')
+  return button(stamp(byId.get(id))+' '+id,'link',() => jump(id))
+}
+
+function valuesTable(e) {
+  const box = group('section',make('h3',e.operation === 'attest' ? '原始观测' : '引用的结构化事实'))
+  const table = make('table',null,'facts')
+  const header = table.createTHead().insertRow()
+  for (const label of ['字段 · 来源成果',e.replaces ? '原值 → 更正值' : '记录值','依据状态'])
+    header.append(make('th',label))
+  const body = table.createTBody()
+  const prior = byId.get(e.replaces)
+  for (const v of e.values) {
+    const row = body.insertRow()
+    const field = row.insertCell()
+    const query = 'fact:'+v.field+'='+v.json
+    const b = button(v.field,'factlink',() => {
+      clearFilters()
+      el('query').value = query
+      refresh()
+      el('query').focus()
+    })
+    b.title = '查找 '+query
+    field.append(b,make('small',v.source))
+    const previous = prior?.values.find(x => x.field === v.field && x.source === v.source)
+    const cell = row.insertCell()
+    const changed = previous && previous.json !== v.json
+    if (changed) cell.append(make('span',previous.json,'value old'),make('span','→','arrow'))
+    cell.append(make('span',v.json,changed ? 'value changed' : 'value'))
+    row.insertCell().append(v.grounded == null ? badge('未显示') :
+      v.grounded ? badge('有依据','good') : badge('无有效依据','bad'))
+  }
+  box.append(table)
+  if (e.replaces) box.append(group('trail','被更正的观测',ref(e.replaces)))
+  return box
+}
+
+function fileCheck(record) {
+  const box = make('details')
+  box.append(make('summary','核对本机文件 · '+record.id),
+    make('p','选择原文件，将所有字节与保存的 SHA-256 摘要比对。文件留在本机，换行和编码差异也会改变结果。'))
+  const input = make('input')
+  input.type = 'file'
+  input.setAttribute('aria-label','选择文件核对 '+record.id)
+  const output = make('div')
+  output.setAttribute('role','status')
+  input.addEventListener('change',async () => {
+    const file = input.files[0]
+    output.replaceChildren()
+    if (!file) return
+    if (!globalThis.crypto?.subtle || file.size > 64*1024*1024) {
+      output.append(make('p','浏览器无法核对或文件超过 64 MiB。请用 axiomem verify 在本机核验。','notice warn'))
+      return
+    }
+    input.disabled = true
+    try {
+      const digest = await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
+      const hex = Array.from(new Uint8Array(digest),n => n.toString(16).padStart(2,'0')).join('')
+      const ok = hex === record.sha256
+      output.append(make('p',(ok ? '字节摘要一致' : '字节摘要不一致')+' · '+
+        (record.usable ? '库内成果可用' : '库内成果不可用'),ok && record.usable ? 'notice good' : 'notice warn'))
+    } catch {
+      output.append(make('p','未完成核对。请检查文件是否可读。','notice bad'))
+    } finally { input.disabled = false }
+  })
+  box.append(input,output)
+  return box
+}
+
+function inspect() {
+  const panel = el('detail')
+  const e = byId.get(selected)
+  panel.replaceChildren()
+  if (!e) {
+    panel.append(make('p','请选择一条事件查看依据。','empty'))
+    return
+  }
+  const title = group('title',make('span',stamp(e),'seq'),make('h2',nameOf(e)),make('span',e.id,'mono'))
+  const who = e.identity?.kind === 'agent' ? ' · 责任人 '+e.identity.principal : ''
+  const author = make('p',personOf(e)+' '+e.author+who+'   /   '+(e.tasks.join('、') || '项目')+'   /   '+e.time.slice(0,19).replace('T',' ')+' UTC')
+  author.id = 'author'
+  panel.append(group('pair',title,statusBadge(e)),author)
+  if (e.summary) panel.append(make('p',e.summary,'quote'))
+  const info = group('trail')
+  if (e.slot) info.append(make('span','证据位 '+e.slot))
+  if (e.root) info.append(make('span','来源 '+e.root))
+  if (e.to) info.append(make('span','接收人 '+e.to))
+  if (e.result || e.verdict) {
+    const result = e.result || e.verdict
+    info.append(badge(results[result] || result))
+  }
+  if (e.usable_as_support != null) info.append(e.usable_as_support ? badge('可作支持证据','good') : badge('不能作支持证据','warn'))
+  if (info.childNodes.length) panel.append(info)
+  if (e.values.length) panel.append(valuesTable(e))
+  if (report.views.length === 3 && view === report.views[0] && e.seq === report.views[1].at + 1) {
+    const [,before,after] = report.views
+    const states = new Map(after.tasks.map(t => [t.id,t.state]))
+    const changes = before.tasks.filter(t => t.state !== states.get(t.id))
+    if (changes.length) {
+      const impact = group('section',make('h3','复核第 '+before.at+' 步 · 工作进度不变，计入后续更正'))
+      for (const t of changes) impact.append(group('trail',make('code',t.id),
+        badge(taskName[t.state] || t.state),'→',badge(taskName[states.get(t.id)] || states.get(t.id),'warn')))
+      panel.append(impact)
+    }
+  }
+  const record = e.record
+  if (record) {
+    const related = record.id !== e.id
+    const recordBox = group('section',group('pair',group('title',make('strong',related ? '所属成果' : '本条成果'),
+      related ? ref(record.id) : make('code',record.id)),record.usable ? badge('成果可用','good') : badge('成果不可用','warn')))
+    if (e.operation === 'attest' && record.usable && !e.usable_as_support)
+      recordBox.append(make('p','所属成果仍可使用。这条观测本身不能作为支持依据。','notice warn'))
+    if (record.lost_witnesses?.length)
+      recordBox.append(group('trail','已失去的依据',...record.lost_witnesses.map(ref)))
+    for (const [source,ids] of Object.entries(e.basis))
+      recordBox.append(group('trail','引用',ref(source),'依据',...ids.map(ref)))
+    panel.append(recordBox)
+  }
+  const links = group('section',make('h3','关联记录'))
+  for (const [id,label] of [[e.voided_by,'撤销或更正'],[e.withdrawn_by,'撤回评审'],[e.obsolete_by,'评审失效']])
+    if (id && !e.links.some(l => l.from === id)) links.append(group('trail',label,ref(id)))
+  for (const edge of e.links) {
+    const from = edge.from === e.id ? make('code',edge.from) : ref(edge.from)
+    const to = edge.to === e.id ? make('code',edge.to) : ref(edge.to)
+    links.append(group('trail',from,make('span',relations[edge.relation] || edge.relation,'muted'),to))
+  }
+  if (e.links_omitted) links.append(make('p','另有 '+e.links_omitted+' 项关系。请在原库用 audit related:'+e.id+' 查阅。','summary'))
+  if (links.childElementCount > 1) panel.append(links)
+  if (record) panel.append(fileCheck(record))
+  const receipts = make('details')
+  const dl = make('dl')
+  dl.append(make('dt','事件游标'),make('dd',e.seq+':'+e.event_hash))
+  if (record) dl.append(make('dt','成果 '+record.id+' · SHA-256'),make('dd',record.sha256))
+  receipts.append(make('summary','事件时间与哈希'),make('p',e.time),dl)
+  panel.append(receipts)
+}
+el('query').addEventListener('input',refresh)
+for (const id of fields) el(id).addEventListener('change',refresh)
+el('reset').addEventListener('click',() => { clearFilters(); refresh() })
+showView(0)
+</script>
+</body>
+</html>

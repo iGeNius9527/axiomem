@@ -33,7 +33,7 @@ flowchart TD
     B -->|"Query / Insert / Update / Amend"| C["TeamStore Write Gate<br/>(host-bound role · expected head · idempotency)"]
     C --> D["SQLite Append-Only Event Log<br/>(WAL · immutability triggers · SHA-256 hash chain)"]
     D --> E["World & Evidence Projection<br/>(dual graphs · bi-horizon at/known · scoped adoption)"]
-    E --> F["Stratified Datalog Reasoner<br/>(axiomem-work/1 + axiomem-evidence/1 · Proof DAG)"]
+    E --> F["Stratified Datalog Reasoner<br/>(work · evidence · team · observations · Proof DAG)"]
     F -->|"resume / board / record"| B
     F --> H["Select current task inputs and their evidence"]
     H -->|"search --task · handoff and excerpts from one snapshot"| B
@@ -44,7 +44,7 @@ flowchart TD
 
 | Path | Description |
 | --- | --- |
-| `ontologies/` | Declarative JSON ontologies (`work.ontology.json`, `evidence.ontology.json`). |
+| `ontologies/` | Declarative JSON ontologies for work, evidence, team identity and observations. |
 | `crates/axiomem-ontology` | Pure-Rust typed, stratified Datalog reasoner with deterministic Proof DAG explanations (`explain`). |
 | `crates/axiomem-core` | Local SQLite append-only store (`rusqlite` bundled), SHA-256 hash chain, dual-graph projection, domain assurance, scoped adoption, and causal `trace` engine. |
 | `crates/axiomem-retrieval` | Zero-LLM `xMemory`-inspired hierarchical memory, Fano-bounded grouping (`n_max=12`), supersession detachment, direct `detail_entry_ids` Stage II specificity expansion, `RenderStyle::Compact`, and native contiguous dense/hybrid `Embedder` backends (`TfIdf`, `Dense`, `Hybrid`, `PrecomputedDenseEmbedder`) + `UncertaintyEstimator` traits. |
@@ -175,7 +175,12 @@ PYTHONPATH=sdks/python/src AXIOMEM_BIN="$A" python3 examples/python_agent_handof
 "$A" query "$DB" editor audit 'fact:b_after_pct=49'
 "$A" query "$DB" editor audit --principal mei --operation submit
 "$A" verify "$DB" --replay
+PAGE="$(dirname "$DB")/history.axiomem.html"
+PYTHONPATH=sdks/python/src AXIOMEM_BIN="$A" python3 -m axiomem.report "$DB" editor --replay --output "$PAGE"
+printf '%s\n' "$PAGE"
 ```
+
+Open the printed file locally in a browser. In the Chinese report, choose `brief1` and switch between 更正前 (as known then) and 事后复核 (reassessed). The same submission goes from usable to stale. Keep the HTML private. It includes names, summaries and historical measurements.
 
 The old value survives in `evB`, `cp1` and `brief1`. Only the corrected `evB_fix` and `brief2` have current support. Compare `--at 12 --known 12` with `--at 12 --known 14` to see the effect of the correction on the original decision. See the [architecture reference](docs/architecture.md) for the protocol.
 

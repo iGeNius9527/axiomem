@@ -102,6 +102,24 @@ Use [the example configuration](../../examples/configs/explicit-team.json) and t
 
 See [the runnable handoff](../../examples/python_agent_handoff.py) for the full correction, historical audit and rejection sequence. Pass `--db NEW_FILE` to retain the synthetic store for inspection.
 
+## Inspect a private snapshot in a browser
+
+Generate a standalone Chinese report using the same SDK and binary. From the repository root run
+
+```bash
+DB="$(mktemp -d)/demo.sqlite"
+export PYTHONPATH=sdks/python/src AXIOMEM_BIN=target/release/axiomem
+python3 examples/python_agent_handoff.py --db "$DB"
+python3 -m axiomem.report "$DB" editor --replay --output "$DB.axiomem.html"
+printf '%s\n' "$DB.axiomem.html"
+```
+
+Open the resulting file locally. Search `id:brief1`, `[#11]` or `fact:b_after_pct=51`. Compare what was usable before the correction with what remains usable after it. The file picker compares SHA-256 locally with the exact artifact named above it.
+
+The exporter pins a read-only snapshot. `--known` defaults to the head, `--at` defaults to `known`. Pass `--anchor SEQ:HASH` for a previously saved cursor. `--replay` checks the entire store, including any events after a selected horizon. Omit it on large logs for faster exports. To generate a string, call `axiomem.report.generate_report(client, actor, at=12, known=14)`.
+
+The unsigned snapshot is sensitive. It includes historical summaries, evidence, identifiers and digests. Record bodies are excluded. The output must be a new file. POSIX permissions are limited to the owner. Use `*.axiomem.html` to keep snapshots out of this repository by default.
+
 ## License
 
 MIT — see the repository root `LICENSE`.

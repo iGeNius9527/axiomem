@@ -5,6 +5,7 @@ All notable changes to Axiomem (矩刻) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `python3 -m axiomem.report` exports a private, offline Chinese view of history, corrections and local artifact checks from verified read-only snapshots.
 - Explicit format 3 teams with human principals, one-hop agent delegation, principal-level review and provider independence, and pinned primary evidence across transfers and branch merges. Formats 1 and 2 keep their existing rule sets.
 - Optional typed measurements and downstream claims. Disagreement blocks approval. A correction invalidates the old basis and its derived reports. Historical `fact:field=value` queries distinguish original observations from downstream assertions.
 - `sync` with per-observer prefix cursors and derived changes, and `audit` with actor, principal, task, operation, exact event and one-hop relation filters. `verify` accepts a trusted anchor, semantic replay and exact historical file comparison.

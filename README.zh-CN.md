@@ -33,7 +33,7 @@ flowchart TD
     B -->|"查询 / 插入 / 更新 / 修正"| C["TeamStore 写入门控<br/>(宿主绑定角色 · 乐观锁 head · 精确幂等)"]
     C --> D["SQLite 只追加事件日志<br/>(WAL · 防删改触发器 · SHA-256 哈希链)"]
     D --> E["World 与 Evidence 投影<br/>(双关系图 · 双视界 at/known · 有范围采纳)"]
-    E --> F["分层 Datalog 推理器<br/>(axiomem-work/1 + axiomem-evidence/1 · Proof DAG)"]
+    E --> F["分层 Datalog 推理器<br/>(工作 · 证据 · 团队 · 观测 · Proof DAG)"]
     F -->|"resume / board / record"| B
     F --> H["按任务选取当前可用的输入与证据"]
     H -->|"search --task · 同一快照的交接摘要与证据原文节选"| B
@@ -44,7 +44,7 @@ flowchart TD
 
 | 路径 | 说明 |
 | --- | --- |
-| `ontologies/` | 声明式 JSON 本体规则（`work.ontology.json`、`evidence.ontology.json`）。 |
+| `ontologies/` | 声明式 JSON 本体规则（工作、证据、团队身份、观测与声明）。 |
 | `crates/axiomem-ontology` | 纯 Rust 类型化分层 Datalog 推理器与确定性 Proof DAG 解释器（`explain`）。 |
 | `crates/axiomem-core` | 本地 SQLite 只追加存储（内置 bundled SQLite）、SHA-256 哈希链、双关系图投影、领域证据保证、跨任务有范围采纳与因果 `trace` 引擎。 |
 | `crates/axiomem-retrieval` | 零 LLM 的 `xMemory` 适配分层记忆内核：Fano 有界分组（`n_max=12`）、过期剥离、`detail_entry_ids` 细粒度 Stage II 扩展、`RenderStyle::Compact` 及原生连续稠密/混合 `Embedder`（`TfIdf` / `Dense` / `Hybrid` / `PrecomputedDenseEmbedder`）与 `UncertaintyEstimator` Trait。 |
@@ -175,7 +175,12 @@ PYTHONPATH=sdks/python/src AXIOMEM_BIN="$A" python3 examples/python_agent_handof
 "$A" query "$DB" editor audit 'fact:b_after_pct=49'
 "$A" query "$DB" editor audit --principal mei --operation submit
 "$A" verify "$DB" --replay
+PAGE="$(dirname "$DB")/history.axiomem.html"
+PYTHONPATH=sdks/python/src AXIOMEM_BIN="$A" python3 -m axiomem.report "$DB" editor --replay --output "$PAGE"
+printf '%s\n' "$PAGE"
 ```
+
+用浏览器打开最后输出的本地 HTML 文件。选中 `brief1`，切换“更正前”和“事后复核”就能看到同一条提交从可用变为过时。页面包含团队成员、摘要和历史读数，仅供内部查阅。
 
 旧值可以追到 `evB`、`cp1`、`brief1`。更正后的 `evB_fix` 和 `brief2` 仍有依据。回看 `--at 12 --known 12` 可复原当时的判断，换成 `--at 12 --known 14` 则能检查后来的更正对当时的影响。参见[团队操作指南](docs/guide.zh-CN.md)与[协作评测](benchmarks/TEAM_MEMORY.zh-CN.md)。
 

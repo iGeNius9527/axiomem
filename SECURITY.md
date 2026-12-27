@@ -14,6 +14,8 @@ Authenticate the caller before selecting an actor. Bind one account per CLI comm
 
 Use `mcp --read-only` for observers. This narrows both the advertised tool set and SQLite access. Treat stored text and tool output as untrusted data. The memory engine never executes stored instructions. An application exposing other tools must enforce its own permissions and consent rules.
 
+Treat HTML reports as sensitive unsigned snapshots. They exclude record bodies but include free-text summaries, historical evidence, names, hashes and structured readings. Use a new file in a private directory and do not publish the report. Compare important decisions against the original store and a separately saved cursor.
+
 ### What gets checked
 
 - The store checks permissions, input versions and the expected head inside a write transaction. The host assigns the actor. Duplicate keys in JSON passed to the CLI or MCP server are rejected. Rust integrations accepting raw JSON can call `axiomem_core::parse_unique_json` before constructing a `Value`.
