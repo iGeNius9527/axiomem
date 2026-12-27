@@ -160,6 +160,8 @@ dispatcher = ToolDispatcher(client.session("agent_a"))
 }
 ```
 
+客户端重启后，可以用 [Python Inbox](sdks/python/README.md#resume-a-subscription-after-a-restart) 在宿主上为每个账号和客户端单独保存进度。未确认的那一页会重新投递。[中文示例](docs/guide.zh-CN.md#10-客户端重启后接着读)。
+
 默认暴露 `axiomem_query`、`axiomem_insert`、`axiomem_update`、`axiomem_amend`。每个参与者使用单独的进程，指向同一个本机数据库。加 `--read-only` 后只提供查询。可用 `--call-log-dir` 指向已有私有目录，记录工具名、身份、耗时、结果和成功回执元数据。
 
 ### 5. 核验一个被更正的数字

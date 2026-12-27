@@ -102,6 +102,35 @@ Use [the example configuration](../../examples/configs/explicit-team.json) and t
 
 See [the runnable handoff](../../examples/python_agent_handoff.py) for the full correction, historical audit and rejection sequence. Pass `--db NEW_FILE` to retain the synthetic store for inspection.
 
+## Resume a subscription after a restart
+
+Give every independent consumer a stable name and keep one host-owned state file per team. Using `project.sqlite` from Quickstart, the following subscriber processes one page at a time from the first event.
+
+```python
+from pathlib import Path
+from axiomem import AxiomemClient
+from axiomem.inbox import Inbox
+
+client = AxiomemClient("project.sqlite")
+with client.connect("reviewer", read_only=True) as observer:
+    inbox = Inbox(observer, Path("delivery.sqlite"), "review-console")
+    while True:
+        page = inbox.poll(limit=10)["data"]
+        if not page["events"]:
+            break
+        for event in page["events"]:
+            print(event["seq"], event["id"], event["operation"])
+        inbox.ack(page["cursor"])
+        if not page["has_more"]:
+            break
+```
+
+The state file stores account names, consumer names and cursors only. It never belongs in the team log. A new subscription starts at the beginning. `poll` binds the pending range before returning. An unconfirmed page comes back with the same events, changes and cursor even if a new limit is requested. The observed head and `has_more` can change. Confirm only after successful processing. An immediate duplicate confirmation returns `False`. An undelivered cursor or a divergent store is rejected.
+
+Delivery is at least once. Deduplicate effects by store and event ID. Concurrent pollers sharing a name may see the same page. Re-poll on a position conflict. For each independent view of the same actor use a different consumer name. A page describes its own time horizon. Read current `resume` or `search` before taking any action.
+
+The same private file works with `python3 -m axiomem.inbox DB ACTOR --state delivery.sqlite --consumer review-console`. Repeat with `--ack SEQ:HASH` to confirm the delivered page. The CLI always opens a read-only team session. Keep the state file in a trusted directory and outside model control.
+
 ## Inspect a private snapshot in a browser
 
 Generate a standalone Chinese report using the same SDK and binary. From the repository root run

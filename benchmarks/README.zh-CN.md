@@ -75,7 +75,7 @@ python3 -B benchmarks/scripts/verify_task_replay.py
 
 ### 多人、多 Agent 协作
 
-[协作基准报告](TEAM_MEMORY.zh-CN.md)列出了客户端直接调用 MCP、受控提案对照、并发写入、跨分支纠错、转述压力和历史检验耗时，以及[各次原始结果](results/team_memory/)。可用 `python3 -B benchmarks/scripts/check_team_results.py` 在本地核对计分与原始记录。只有显式指定 `--live` 的客户端测试会调用外部模型服务。
+[协作基准报告](TEAM_MEMORY.zh-CN.md)列出了客户端直接调用 MCP、受控提案对照、并发写入、跨分支纠错、转述压力和历史检验耗时，以及[各次原始结果](results/team_memory/)。可用 `python3 -B benchmarks/scripts/check_team_results.py` 在本地核对计分与原始记录。用 `python3 -B benchmarks/scripts/inbox_replay.py --workers 18` 模拟订阅者退出后继续处理更正。只有显式指定 `--live` 的客户端测试会调用外部模型服务。
 
 ### 刷新固定数据集
 

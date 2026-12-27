@@ -241,7 +241,18 @@ def main():
             == race["principal_checkpoint_hits"] and not race["lost_or_duplicate_events"], "worker accounting")
     require(lineage["stale_reports"] == lineage["restored_reports"] == 7
             and lineage["unconsumed_adoption_preserved"], "lineage")
-    print("OK: paired schedules, supplement, direct receipts, suite, pressure, contention and lineage")
+    inbox = load("inbox")
+    subscriptions = (inbox["people"] + inbox["agent_accounts"]) * inbox["consumers_per_actor"]
+    require(inbox["protocol"] == "axiomem-inbox/1" and inbox["binary_sha256"] == team["binary_sha256"]
+            and inbox["mode"] == "offline_processes" and inbox["team_store_unchanged"] is True, "inbox source")
+    require(inbox["events"] == lineage["replayed_events"] and inbox["correction_seq"] == 33
+            and inbox["people"] == lineage["people"] and inbox["agent_accounts"] == lineage["agent_roles"]
+            and inbox["stale_reports_per_subscription"] == lineage["stale_reports"], "inbox scenario")
+    require(subscriptions == inbox["replayed_pages"] == inbox["idempotent_ack_retries"] == 18
+            and inbox["confirmed_deliveries"] == subscriptions * inbox["events"]
+            and inbox["derived_notices"] == subscriptions * 8
+            and inbox["missing_or_duplicate_confirmations"] == 0, "inbox delivery")
+    print("OK: paired schedules, supplement, direct receipts, suite, pressure, contention, lineage and inbox")
 
 
 if __name__ == "__main__":

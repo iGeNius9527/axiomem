@@ -212,3 +212,22 @@ printf '%s\n' "$PAGE"
 不指定时间时会固定导出开始时的进度。`--at 12 --known 12` 只纳入当时已知的信息。`--at 12 --known 14` 同时生成事后复核和当时所见两种视角。`--anchor 序号:哈希` 可检查独立保管的可信前缀。`--replay` 复验全库每次写入前的权限和规则，长历史可省略此选项以加快导出。
 
 导出文件未签名，操作前请回到原库检查最新状态。它含成员、摘要、证据说明、历史字段、关系与摘要值，不含成果正文字段。每条说明最多 280 字，每条事件最多显示 16 条直接关系。结构化依据超过查询返回上限时显示“未显示”。需要完整检索时用原库 `audit`。请把页面放在私有目录，使用本仓库默认忽略的 `*.axiomem.html` 文件名。
+
+## 10. 客户端重启后接着读
+
+如果宿主不方便自己保存游标，可用 Python SDK 的 `Inbox`。每个团队使用单独的本地进度文件。账号加订阅名决定一份进度。同一人、他委托的 Agent 和另一个客户端可以独立确认。
+
+沿用第 6 节的 `DB` 和 `A`。示例先读两条，然后模拟退出。第二次请求即使把页长调到 100，也会拿到原来未确认的两条。
+
+```bash
+export PYTHONPATH=sdks/python/src AXIOMEM_BIN="$A"
+STATE="$(dirname "$DB")/delivery.sqlite"
+python3 -m axiomem.inbox "$DB" editor --consumer review --state "$STATE" --limit 2
+python3 -m axiomem.inbox "$DB" editor --consumer review --state "$STATE" --limit 100
+```
+
+处理成功后，把返回的 `data.cursor` 代入 `python3 -m axiomem.inbox "$DB" editor --consumer review --state "$STATE" --ack '序号:哈希'`。首次确认返回 `advanced=true`。重复确认最近一页则为 `false`。继续读取直到 `has_more=false`。完整的处理循环见 [Python 示例](../sdks/python/README.md#resume-a-subscription-after-a-restart)。
+
+- 只读进程从第 1 条开始追赶。没有未读事件时 `events` 为空。新写入可能改变 `head` 和 `has_more`，待确认页的事件区间保持不变。每页的 `changes` 是区间两端的净变化，要逐条观察中间状态可以从一开始就用 `--limit 1`。
+- 两个进程共用同一订阅时可能同时拿到同一页。按库和事件 ID 去重，确认前确保实际工作已完成。并发位置冲突后重新读取。要采取行动时重新核对当前的 `resume` 或 `search`。
+- 进度文件只保存账号、订阅名、已确认和待确认游标。由可信宿主管理，保存在独立私有目录，不把它当作权限凭据。换库、回退、分叉或损坏时先核查原始日志和游标，不要自动清空进度。

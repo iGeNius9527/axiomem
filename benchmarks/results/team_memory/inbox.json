@@ -1,0 +1,18 @@
+{
+  "protocol": "axiomem-inbox/1",
+  "binary_sha256": "c1b12794f5837af124a2115b05c4ad239713f7381702508e5a7db0a247a39076",
+  "mode": "offline_processes",
+  "workers": 18,
+  "people": 6,
+  "agent_accounts": 3,
+  "consumers_per_actor": 2,
+  "events": 50,
+  "correction_seq": 33,
+  "confirmed_deliveries": 900,
+  "replayed_pages": 18,
+  "idempotent_ack_retries": 18,
+  "derived_notices": 144,
+  "stale_reports_per_subscription": 7,
+  "missing_or_duplicate_confirmations": 0,
+  "team_store_unchanged": true
+}

@@ -40,6 +40,7 @@ jobs:
           python3 -B benchmarks/scripts/direct_mcp.py
           python3 -B benchmarks/scripts/check_team_results.py
           python3 -B benchmarks/scripts/test_team_results.py
+          python3 -B benchmarks/scripts/inbox_replay.py --workers 3
           python3 -B benchmarks/scripts/evidence_pressure.py --smoke
           python3 -B benchmarks/scripts/team_memory_bench.py --checkpoints 32 --samples 6 --cold 2 --workers 3 --rounds 3
 

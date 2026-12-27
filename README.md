@@ -160,6 +160,8 @@ Each MCP process is pinned to **one host-bound actor identity** — free text fr
 }
 ```
 
+Use the [Python Inbox](sdks/python/README.md#resume-a-subscription-after-a-restart) to persist a separate delivery position for each actor and consumer. If the process exits before acknowledging a page, its next session receives the same event range.
+
 The default tools are `axiomem_query`, `axiomem_insert`, `axiomem_update` and `axiomem_amend`. Use one process per actor against the same local store. Add `--read-only` to expose just queries. The optional `--call-log-dir` writes per-process metadata into an existing private directory.
 
 ### 5. Check a corrected measurement

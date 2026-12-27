@@ -88,6 +88,12 @@
 
 连接和校验一次耗时 7.85 毫秒，首个归档查询及建索引 0.36 毫秒。完整逐事件授权回放、游标与旧正文比对共 582.74 毫秒。单次启动的 `record` 略慢。常驻收益来自同一连接复用已校验快照及索引，外部写入会使其失效。此结果只描述这一台机器和这组数据，不能外推到多机、持续写入、网络盘或超长历史。
 
+### 重启后会漏掉更正吗
+
+[inbox_replay.py](scripts/inbox_replay.py) 复用 50 条事件的跨团队场景。6 个人类角色与 3 个 Agent 账号各有 2 个订阅。每个订阅先确认前 32 条，启动单独的进程读取第 33 条更正，然后退出，刻意不确认。下一次换程序会话，将页长从 1 调到 100，检查能否重放相同的单条更正。再用不同页长追到末尾。
+
+[18 路并发结果](results/team_memory/inbox.json)中，18 页全部重投。每份都含 8 项间接变化，其中 7 份报告失效，另 1 份报告的可选采纳发生变化但成果仍可用。每个订阅重复确认一次，第二次均未推进。最终 18 × 50 = 900 个已确认事件位置逐一匹配，团队库的事件数和末端摘要未改变。这里验证的是重启后的至少一次交付。外部业务动作仍可能重复，须由调用方幂等处理。本轮没有模拟整机断电。
+
 ## 5. 内置规则回归
 
 [内置评测输出](results/team_memory/suite.json)覆盖 18 份固定数据，43 项指标全部达到各自预期，6 项硬门禁的错误数均为 0。[历史基线](baseline.json)原有 39 项，新增的四项单独列出。
@@ -111,6 +117,7 @@ export AXIOMEM_BIN="$PWD/target/release/axiomem"
 "$AXIOMEM_BIN" bench --fail-on-regression
 python3 -B benchmarks/scripts/verify_task_replay.py
 python3 -B benchmarks/scripts/team_memory_bench.py --workers 8 --rounds 12 --checkpoints 1024 --samples 300 --cold 20
+python3 -B benchmarks/scripts/inbox_replay.py --workers 18
 python3 -B benchmarks/scripts/evidence_pressure.py
 python3 -B benchmarks/scripts/agent_collaboration.py --copies 32 --reverse
 python3 -B benchmarks/scripts/direct_mcp.py --values 84 73

@@ -5,6 +5,7 @@ All notable changes to Axiomem (矩刻) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `axiomem.inbox.Inbox` and `python3 -m axiomem.inbox` persist per-actor, per-consumer sync positions separately from the team log, with explicit acknowledgement and replay across restarts.
 - `python3 -m axiomem.report` exports a private, offline Chinese view of history, corrections and local artifact checks from verified read-only snapshots.
 - Explicit format 3 teams with human principals, one-hop agent delegation, principal-level review and provider independence, and pinned primary evidence across transfers and branch merges. Formats 1 and 2 keep their existing rule sets.
 - Optional typed measurements and downstream claims. Disagreement blocks approval. A correction invalidates the old basis and its derived reports. Historical `fact:field=value` queries distinguish original observations from downstream assertions.

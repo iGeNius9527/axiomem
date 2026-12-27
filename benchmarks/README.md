@@ -81,6 +81,7 @@ See the [team report](TEAM_MEMORY.zh-CN.md) and [archived JSON](results/team_mem
 export AXIOMEM_BIN="$PWD/target/release/axiomem"
 python3 -B benchmarks/scripts/agent_collaboration.py --copies 32 --reverse
 python3 -B benchmarks/scripts/direct_mcp.py --values 59 63
+python3 -B benchmarks/scripts/inbox_replay.py --workers 18
 python3 -B benchmarks/scripts/team_memory_bench.py --workers 8 --rounds 12 --checkpoints 1024 --samples 300 --cold 20
 python3 -B benchmarks/scripts/evidence_pressure.py
 python3 -B benchmarks/scripts/check_team_results.py
